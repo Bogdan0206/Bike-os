@@ -1,0 +1,28 @@
+name: BikeOS checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install littlefs-python Pillow
+      - run: python setup_pair.py
+      - run: python kit/firmware/build.py
+      - run: python kit/tests/test_motion.py
+      - run: |
+          mkdir -p /tmp/bikechecks
+          cp kit/firmware/fs/*.{dat,py,txt} kit/tests/*.py /tmp/bikechecks/
+          cd /tmp/bikechecks
+          python check4.py
+          python check41.py
+          python remote_test.py
+      - run: npm ci && npm test && npx expo export --platform all --max-workers 2
+        working-directory: Companion
