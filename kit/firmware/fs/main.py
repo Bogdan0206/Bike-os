@@ -222,10 +222,11 @@ def new_trip():
     trace[:]=bytes([255]*60)
     dist=elapsed=peak=0.
     origin=None
-def navigation():
+def navigation(packet=None):
     global speed,dist,elapsed,peak,wall,alarm,notified
     old=gps.seq
     gps.expire(ms)
+    if packet is not None:gps.mobile(packet,ms)
     if uart is not None:
         try:
             size=uart.any()
@@ -233,7 +234,7 @@ def navigation():
             gps.error=False
         except OSError:
             gps.error=True
-            gps.lose()
+            if not gps.phone:gps.lose()
     if old!=gps.seq and gps.ts is not None:
         before=wall
         wall=gps.ts-ms
@@ -258,6 +259,8 @@ def edit(kind,n):
 import portal
 app_error=''
 def stop_wifi():
+    gps.end_phone()
+    gps.phone_stamp=-1
     way.access=0
     try:portal.stop()
     except Exception as e:print('APP stop:',repr(e))
@@ -302,7 +305,9 @@ def api(cmd,n):
             dirty=True
             way.access=0
             return [len(way.path)]
-        if cmd=='save':
+        if cmd=='phone' and type(n)==list:
+            navigation(n)
+        elif cmd=='save':
             if not checkpoint():raise OSError()
         elif cmd in ('target0','target1','target2') and 0<=n<=9999:
             if not change_target(int(cmd[-1]),n):raise OSError()

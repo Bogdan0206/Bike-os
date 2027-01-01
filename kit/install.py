@@ -11,10 +11,12 @@ def run(*args,check=True):
     return subprocess.run(tool+list(args),check=check,capture_output=True,text=True)
 if a.board=='tdisplay':
     r=run('fs','cat',':bike_version.py',check=False)
-    if r.returncode or not any(v in r.stdout for v in ('3.8.0','3.9.0','4.0.0','4.1.0')):
-        sys.exit('Expected existing BikeOS 3.8.0, 3.9.0 or 4.0.0/4.1.0 on T-Display; no changes made.')
+    if r.returncode or not any(v in r.stdout for v in ('3.8.0','3.9.0','4.0.0','4.1.0','4.2.0','4.3.0')):
+        sys.exit('Expected existing BikeOS 3.8.0, 3.9.0 through 4.3.0 on T-Display; no changes made.')
     source=ROOT/'firmware/fs'
-    names=('desk.py','rideplus.py','coach.py','way.py','motion_key.py','motion_wire.py','motion.py','media.py','portal.py','cat.dat','bike_version.py','main.py')
+    names=('nav.py','desk.py','rideplus.py','coach.py','way.py','motion_key.py','motion_wire.py','motion.py','media.py','portal.py','cat.dat','bike_version.py','main.py')
+    if '4.2.0' in r.stdout or '4.3.0' in r.stdout:
+        names=('nav.py','portal.py','main.py','bike_version.py')
 else:
     source=ROOT/'atoms3'
     names=('motion_key.py','motion_wire.py','atom_hw.py','main.py')
