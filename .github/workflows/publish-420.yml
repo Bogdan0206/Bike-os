@@ -1,0 +1,86 @@
+name: Publish BikeOS 4.2.0
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: [bikeos-4.2]
+    paths: ['.github/workflows/publish-420.yml', 'packaging/420/**']
+permissions: {}
+jobs:
+  package:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'release-4.2.0' && github.repository == 'Bogdan0206/Bike-os'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 6d52dd0611d15197646f32e66a356ea7d9e843f7
+          path: downloads
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build unpaired T-Display and package AtomS3
+        run: |
+          set -euo pipefail
+          mkdir out
+          python -m pip install littlefs-python==0.19.2 Pillow
+          test ! -e kit/firmware/fs/motion_key.py
+          test ! -e kit/atoms3/motion_key.py
+          printf 'import os\nKEY=os.urandom(32)\n' > kit/firmware/fs/motion_key.py
+          python kit/firmware/build.py
+          python kit/tests/test_motion.py
+          cp kit/firmware/BikeOS-4.2.0-GPS.bin out/BikeOS-4.2.0-T-Display-S3.bin
+          cp packaging/420/{README-RU.txt,NOTES.md} out/
+          cp kit/firmware/LICENSE-* out/
+          python -m py_compile packaging/420/pair.py kit/atoms3/*.py
+          zip -j out/BikeOS-4.2.0-AtomS3.zip kit/atoms3/{main,atom_hw,motion_wire}.py packaging/420/{pair.py,README-RU.txt}
+          unzip -tq out/BikeOS-4.2.0-AtomS3.zip
+      - name: Verify original app builds and SHA-256
+        run: |
+          set -euo pipefail
+          cd downloads
+          cat BikeOS-Connect-android.zip.00{1,2} > android.zip
+          echo 'e3af3c4348bf033b8564307b88137439ee9266f217fd786cfeb3d5b41bda6f96  android.zip' | sha256sum -c -
+          unzip -p android.zip BikeOS-Connect.apk > BikeOS-Connect.apk
+          sha256sum -c SHA256SUMS
+          cp BikeOS-Connect.apk BikeOS-Connect-unsigned.ipa PedalSign-Linux-0.1.zip ../out/
+          cd ../out
+          sha256sum *.apk *.ipa *.zip *.bin *.txt LICENSE-* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-420
+          path: out/
+          retention-days: 3
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-420
+          path: out
+      - name: Publish new release only and verify downloaded files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: Bogdan0206/Bike-os
+          SOURCE: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          cd out
+          sha256sum -c SHA256SUMS
+          if gh release view v4.2.0 >/dev/null 2>&1; then echo "Release exists"; exit 1; fi
+          if gh api repos/Bogdan0206/Bike-os/git/ref/tags/v4.2.0 >/dev/null 2>&1; then echo "Tag exists"; exit 1; fi
+          gh release create v4.2.0 --target "$SOURCE" --title 'BikeOS 4.2.0 · T-Display S3 + AtomS3 · Connect 1.0.0' --notes-file NOTES.md BikeOS-4.2.0-T-Display-S3.bin BikeOS-4.2.0-AtomS3.zip BikeOS-Connect.apk BikeOS-Connect-unsigned.ipa PedalSign-Linux-0.1.zip README-RU.txt SHA256SUMS LICENSE-DejaVu LICENSE-MicroPython
+          gh release download v4.2.0 --dir ../verify
+          cd ../verify
+          sha256sum -c ../out/SHA256SUMS
+          gh release view v4.2.0 --json url,assets --jq '.url, .assets[].name'

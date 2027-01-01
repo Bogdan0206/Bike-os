@@ -1,0 +1,75 @@
+name: Bike OS Connect
+on:
+  pull_request:
+    branches: [bikeos-4.2]
+    paths: ['Companion/**', '.github/workflows/connect.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  CI: '1'
+  EXPO_NO_TELEMETRY: '1'
+  NODE_ENV: production
+jobs:
+  package:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            os: ubuntu-latest
+          - platform: ios
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: Companion
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: Companion/package-lock.json
+      - uses: actions/setup-java@v4
+        if: runner.os == 'Linux'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: npm ci --include=dev
+      - run: npx expo prebuild --platform ${{ matrix.platform }} --no-install
+      - name: Android standalone APK
+        if: runner.os == 'Linux'
+        run: |
+          cd android
+          bash gradlew :app:assembleRelease --max-workers=2 -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+          mkdir ../out
+          cp app/build/outputs/apk/release/app-release.apk ../out/BikeOS-Connect.apk
+          cd ../out
+          unzip -tq BikeOS-Connect.apk
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify BikeOS-Connect.apk
+          sha256sum BikeOS-Connect.apk > SHA256SUMS
+      - name: iPhone device build for local signing
+        if: runner.os == 'macOS'
+        run: |
+          cd ios
+          pod install
+          scheme=$(basename *.xcodeproj .xcodeproj)
+          xcodebuild -quiet -workspace "$scheme.xcworkspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir -p Payload ../out
+          cp -R "$RUNNER_TEMP"/Build/Build/Products/Release-iphoneos/*.app Payload/
+          test -s Payload/*.app/main.jsbundle
+          ditto -c -k --keepParent Payload ../out/BikeOS-Connect-unsigned.ipa
+          cd ../out
+          unzip -tq BikeOS-Connect-unsigned.ipa
+          shasum -a 256 *.ipa > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BikeOS-Connect-${{ matrix.platform }}
+          path: Companion/out/
+          if-no-files-found: error
+          retention-days: 14
