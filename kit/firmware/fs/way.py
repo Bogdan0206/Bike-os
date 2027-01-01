@@ -57,7 +57,7 @@ def marker(fb,x,y):
 def view(page,gps,fb,text,tr,clock):
     text(tr(('ДОМОЙ','ВЕСЬ ПУТЬ','РЯДОМ'),('HOME','ROUTE','NEARBY'))[page-12],74,3,2)
     text(clock,202,3)
-    text(str(page+1)+'/20',282,3,3)
+    text(str(page+1)+'/22',282,3,3)
     fb.hline(8,26,304,4)
     if not home or not gps.pos:
         text(tr('МЕНЮ > МОЙ ДОМ','MENU > MY HOME') if not home else tr('ЖДЁМ GPS','WAIT FOR GPS'),160,78,2)

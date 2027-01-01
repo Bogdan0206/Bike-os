@@ -11,7 +11,7 @@ def view(i,g,fb,t,tr,clock,periods,zone,history,err):
     title=tr(('ДНЕВНАЯ ЦЕЛЬ','ТЕМП НА КМ','МОИ РЕКОРДЫ','ВЕЛОКОТ'),('DAY GOAL','KM PACE','MY BEST','BIKE CAT'))[i]
     t(title,96,3,2)
     t('ERR' if err else clock,211,3,1)
-    t(str(i+17)+'/20',282,3,3)
+    t(str(i+17)+'/22',282,3,3)
     fb.hline(10,27,300,4)
     def bar(n,d):
         fb.fill_rect(12,115,296,7,4)

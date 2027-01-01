@@ -1,1 +1,73 @@
-{"expo":{"name":"Bike OS connect","slug":"bike-os-connect","version":"1.0.0","orientation":"portrait","icon":"./icon.png","userInterfaceStyle":"dark","ios":{"bundleIdentifier":"com.bogdan0206.bikeosconnect","supportsTablet":false,"infoPlist":{"NSLocalNetworkUsageDescription":"Подключение к велокомпьютеру BikeOS по локальной сети для статистики и управления.","NSAppTransportSecurity":{"NSAllowsLocalNetworking":true,"NSExceptionDomains":{"192.168.4.1":{"NSExceptionAllowsInsecureHTTPLoads":true}}}}},"android":{"package":"com.bogdan0206.bikeosconnect","permissions":["android.permission.INTERNET"]},"plugins":[["expo-build-properties",{"android":{"usesCleartextTraffic":true}}]],"splash":{"backgroundColor":"#101516","image":"./icon.png","resizeMode":"contain"}}}
+{
+  "expo": {
+    "name": "Bike OS Connect",
+    "slug": "bike-os-connect",
+    "version": "2.0.0",
+    "orientation": "portrait",
+    "icon": "./icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "bundleIdentifier": "com.bogdan0206.bikeosconnect",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Подключение к велокомпьютеру BikeOS по локальной сети для статистики и управления.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true,
+          "NSExceptionDomains": {
+            "192.168.4.1": {
+              "NSExceptionAllowsInsecureHTTPLoads": true
+            }
+          }
+        }
+      }
+    },
+    "android": {
+      "package": "com.bogdan0206.bikeosconnect",
+      "permissions": [
+        "android.permission.INTERNET"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Bike OS Connect использует геопозицию для спидометра и по твоему выбору передаёт её на T-Display.",
+          "locationAlwaysPermission": false,
+          "locationAlwaysAndWhenInUsePermission": false
+        }
+      ],
+      [
+        "react-native-ble-plx",
+        {
+          "neverForLocation": true,
+          "bluetoothAlwaysPermission": "Связь с BikeOS, передача показаний и управление с руля."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Снимок в открытом видоискателе с кнопки AtomS3.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      "./withPhone.cjs"
+    ],
+    "splash": {
+      "backgroundColor": "#101516",
+      "image": "./icon.png",
+      "resizeMode": "contain"
+    }
+  }
+}
