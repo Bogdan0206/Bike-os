@@ -71,7 +71,11 @@ def reply(data,handler):
         _,cmd,n=path.split('/')
         if not cmd or len(n)>9:raise ValueError()
         typ='application/json'
-        body=json.dumps(handler(cmd,int(n))).encode()
+        if cmd=='phone' and n=='1':
+            fix=headers.get(b'x-bike-fix',b'')
+            if len(fix)>90 or fix.count(b',')!=6:raise ValueError()
+            body=json.dumps(handler(cmd,[int(x) for x in fix.split(b',')])).encode()
+        else:body=json.dumps(handler(cmd,int(n))).encode()
     else:raise ValueError()
     return ('HTTP/1.1 200 OK\r\nConnection: close\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nContent-Type: %s; charset=utf-8\r\nContent-Length: %d\r\n\r\n'%(typ,len(body))).encode()+body
 def tick(now,handler):

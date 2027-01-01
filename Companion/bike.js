@@ -11,14 +11,16 @@ function valid(s){
 async function request(host,pin,cmd='',value=0){
  if(!/^192\.168\.4\.(?:[1-9]|[1-9]\d|1\d\d|2[0-4]\d|25[0-4])$/.test(host))throw Error('Проверь IP в меню приложения')
  if(!/^[0-9]{6}$/.test(pin))throw Error('Введи 6 цифр PIN')
- if(cmd&&(!/^(?:page|cfg[0-68]|target[012]|timer|run|chrono|lap|clear|save|dismiss)$/.test(cmd)||!Number.isInteger(value)))throw Error('Неизвестная команда')
+ const phone=cmd==='phone'
+ if(phone&&(!Array.isArray(value)||value.length!==7||!value.every(Number.isSafeInteger)))throw Error('GPS')
+ if(!phone&&cmd&&(!/^(?:page|cfg[0-68]|target[012]|timer|run|chrono|lap|clear|save|dismiss)$/.test(cmd)||!Number.isInteger(value)))throw Error('Неизвестная команда')
  const c=new AbortController(),timeout=setTimeout(()=>c.abort(),4500)
  try{
- const r=await fetch('http://'+host+'/'+(cmd?cmd+'/'+value:'state'),{method:cmd?'POST':'GET',headers:{'X-Bike-Pin':pin,'X-Bike':'1','Cache-Control':'no-cache'},signal:c.signal,redirect:'error'})
+ const r=await fetch('http://'+host+'/'+(phone?'phone/1':cmd?cmd+'/'+value:'state'),{method:cmd?'POST':'GET',headers:{...(phone?{'X-Bike-Fix':value.join(',')}:{}),'X-Bike-Pin':pin,'X-Bike':'1','Cache-Control':'no-cache'},signal:c.signal,redirect:'error'})
  if(r.status===403)throw Error('Проверь PIN на экране платы')
  if(!r.ok)throw Error('Ответ платы '+r.status)
  const s=await r.json()
- if(!valid(s)||s.version!=='4.2.0')throw Error('Нужен BikeOS 4.2.0')
+ if(!valid(s)||!['4.2.0','4.3.0'].includes(s.version))throw Error('Нужен BikeOS 4.2.0 или 4.3.0')
  return s
  }finally{clearTimeout(timeout)}
 }
