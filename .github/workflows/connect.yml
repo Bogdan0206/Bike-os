@@ -1,7 +1,8 @@
 name: Bike OS Connect
 on:
-  push:
-    branches: [connect-build]
+  pull_request:
+    branches: [bikeos-4.2]
+    paths: ['Companion/**', '.github/workflows/connect.yml']
   workflow_dispatch:
 permissions:
   contents: read
