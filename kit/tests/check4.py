@@ -1,10 +1,10 @@
 import hostshim,bench
 d=bench.boot()
 exec("""
-assert PAGES==20
+assert PAGES==22
 for lang in (0,1):
  cfg[0]=lang
- for i in range(20):
+ for i in range(22):
     assert api('page',i)['page']==i
     paint(speed)
  for n in rideplus.levels:
@@ -23,7 +23,7 @@ assert rideplus.eta(5000000,1000000,180000)==15
 assert rideplus.eta(1,0,0) is None
 assert rideplus.eta(0,0,0)==0
 assert rideplus.rank(999999)==0 and rideplus.rank(1000000)==1
-page=19;action(1,False);assert page==0
-action(0,False);assert page==19
+page=21;action(1,False);assert page==0
+action(0,False);assert page==21
 """,d)
-print('20 pages + Web API, languages, 12 ranks, ETA, pace and shortcuts OK')
+print('22 pages + Web API, languages, 12 ranks, ETA, pace and shortcuts OK')

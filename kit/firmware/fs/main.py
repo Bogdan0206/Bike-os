@@ -8,6 +8,9 @@ option=0
 player=media.Player()
 remote=motion.Motion()
 player.motion=remote
+import connect5
+link=player.link=connect5.Link()
+points=[]
 from machine import UART
 gps=nav.GPS()
 uart=None
@@ -22,7 +25,7 @@ cfg=[0,1,0,1,0,1,0,300,0]
 import rideplus,desk
 focus=desk.Focus()
 echo=desk.Echo()
-PAGES=20
+PAGES=22
 limits=[2,2,8,3,2,2,PAGES,6000,7]
 try:
     a=preferences.data or []
@@ -264,6 +267,25 @@ def stop_wifi():
     way.access=0
     try:portal.stop()
     except Exception as e:print('APP stop:',repr(e))
+def toggle_ble():
+    global app_error
+    app_error=''
+    if link.enabled:
+        player.stop()
+        gps.end_phone()
+        gps.phone_stamp=-1
+        return
+    if portal.listener or player.conn is not None:
+        app_error='RADIO BUSY'
+        return
+    try:
+        if player.ble is None:player.start(ms,False)
+        if player.ble is None:raise ValueError()
+        link.begin()
+        player.advertise(ms)
+    except Exception:
+        player.stop()
+        app_error='BLE'
 def toggle_wifi():
     global app_error
     app_error=''
@@ -293,6 +315,19 @@ def toggle_wifi():
 
 def api(cmd,n):
     global dirty,wall,alarm,timer_ms,running,chrono,counting,lastlap,lapno,nextrest,page,screen
+    if link.ready and link.audio:
+        title,artist,playing,t,duration=link.audio
+        player.phase='ANDROID'
+        player.title=media.label(title,False)
+        player.artist=media.label(artist,False)
+        player.playing=bool(playing)
+        player.elapsed=t
+        player.duration=duration
+    elif player.phase=='ANDROID':
+        player.phase='CONNECT'
+        player.title=player.artist=''
+    if link.ready and link.latest is not None and gps.pos is None and alarm is None:
+        wall=link.latest-ms
     if cmd:
         if cmd in ('locations','route'):
             if not portal.listener or ms>=way.access or not gps.pos or not way.home:raise ValueError()
@@ -307,6 +342,23 @@ def api(cmd,n):
             return [len(way.path)]
         if cmd=='phone' and type(n)==list:
             navigation(n)
+        elif cmd=='weather' and link.ready:
+            if type(n)!=list or len(n)!=3 or not all(type(x)==int for x in n) or not (-100<=n[0]<=80 and 0<=n[1]<=500 and 0<=n[2]<=100):raise ValueError()
+            link.weather=(ms,n)
+        elif cmd=='track' and link.ready:
+            if type(n)!=list or len(n)>12 or not all(way.valid(x) for x in n):raise ValueError()
+            points[:]=n
+            page=21
+            screen='ride'
+        elif cmd=='guard' and link.ready and n in (0,1):
+            link.armed=bool(n)
+            link.event=''
+            link.hit=0
+        elif cmd=='ams' and link.ready and player.phase=='CONNECT':
+            player.phase='WAIT'
+            player.attempt=0
+            player.deadline=ms+100
+        elif cmd=='media' and link.ready and 0<=n<=6:player.command(n)
         elif cmd=='save':
             if not checkpoint():raise OSError()
         elif cmd in ('target0','target1','target2') and 0<=n<=9999:
@@ -350,7 +402,11 @@ def api(cmd,n):
                 save()
         else:raise ValueError()
         dirty=True
-    return dict(version=VERSION,motion=remote.phase,motionAxes=remote.values,targets=periods.goals,dated=dated(),progress=[periods.rows[cfg[1]*3+i][1] for i in range(3)],kmCount=gps.mm//1000000,eta=estimate(),splits=gps.splits,service=service_left(),sport=sport_info(),cfg=cfg,page=page,gps=gps.state(ms),sat=gps.sats,alt=gps.alt if gps.pos else None,home=gps.back,heading=gps.course,odo=round(gps.total/1000000,2),moving=gps.moving,flash=check_save(),speed=None if gps.v is None else round(speed,1),dist=round(dist,2),peak=round(peak,1),clock=hm(local()),timer=timer_ms,run=running,chrono=chrono,count=counting,laps=laps,alarm=hm(None if alarm is None else (wall+alarm+(7 if cfg[1] else 3)*3600000)//1000%86400),alerts=alerts)
+    return dict(version=VERSION,boardMV=connect5.voltage() if link.ready else None,
+        audio=[link.command_id,link.key],camera=link.camera,guard=link.armed,event=link.event,ram=gc.mem_free(),
+        music=[player.phase,player.title[:32],player.artist[:24],player.elapsed,player.duration] if link.ready else None,
+        position=gps.pos if link.ready and link.tracking else None,
+        motion=remote.phase,motionAxes=remote.values,targets=periods.goals,dated=dated(),progress=[periods.rows[cfg[1]*3+i][1] for i in range(3)],kmCount=gps.mm//1000000,eta=estimate(),splits=gps.splits,service=service_left(),sport=sport_info(),cfg=cfg,page=page,gps=gps.state(ms),sat=gps.sats,alt=gps.alt if gps.pos else None,home=gps.back,heading=gps.course,odo=round(gps.total/1000000,2),moving=gps.moving,flash=check_save(),speed=None if gps.v is None else round(speed,1),dist=round(dist,2),peak=round(peak,1),clock=hm(local()),timer=timer_ms,run=running,chrono=chrono,count=counting,laps=laps,alarm=hm(None if alarm is None else (wall+alarm+(7 if cfg[1] else 3)*3600000)//1000%86400),alerts=alerts)
 
 games=('snake','race','ball','reaction','coin','dice','echo')
 arcades=games[:3]
@@ -591,12 +647,19 @@ def action(key,hold,pressed=None):
     if alerts:
         alerts.pop(0)
         return
+    if screen=='app' and key and hold:
+        toggle_ble()
+        return
+    if screen=='music' and link.enabled and player.phase not in ('READY','ANDROID'):
+        if not key:screen='menu'
+        elif player.phase=='CONNECT':player.phase='WAIT';player.deadline=ms+100;player.attempt=0
+        return
     if screen=='music':
         if hold and key==0:
-            if player.phase!='READY' or hold==2:player.stop()
+            if player.phase not in ('READY','ANDROID') or hold==2:player.stop()
             else:page=11
             screen='ride'
-        elif player.phase=='READY':
+        elif player.phase in ('READY','ANDROID'):
             player.command(2 if hold else (5 if key else 6))
         elif not key:
             player.stop()
@@ -794,7 +857,8 @@ def action(key,hold,pressed=None):
             if i==8:nextrest=(ms+rest[cfg[8]]*60000) if cfg[8] else 0
             light()
     elif screen=='app':
-        if key:toggle_wifi()
+        if key and link.enabled:toggle_ble()
+        elif key:toggle_wifi()
         else:screen='menu'
 opts=(0,1,2,3,4,5,6,8)
 def head(title):
@@ -817,7 +881,7 @@ def marquee(s):
     return (s+'     '+s)[offset:offset+20]
 def music_view():
     m=player
-    if m.phase!='READY':
+    if m.phase not in ('READY','ANDROID'):
         head(tr('МУЗЫКА','MUSIC')+' / IPHONE')
         if m.ble is None or m.phase=='OFF' or 'ERROR' in m.phase:
             text(status or ('BLUETOOTH' if m.phase=='OFF' else m.phase),160,57,2)
@@ -834,7 +898,8 @@ def music_view():
     text(marquee(m.title) or tr('ВКЛЮЧИ ТРЕК','START PLAYBACK'),160,40)
     text(marquee(m.artist) or 'IPHONE',160,68,3)
     fb.fill_rect(19,96,282,5,4)
-    if m.volume:fb.fill_rect(19,96,282*m.volume//100,5,2)
+    if m.duration>0:fb.fill_rect(19,96,282*min(m.duration,max(0,m.elapsed))//m.duration,5,2)
+    elif m.volume:fb.fill_rect(19,96,282*m.volume//100,5,2)
     text(tr('A 1С ЕХАТЬ  3С ВЫКЛ','A 1S RIDE  3S OFF'),160,112,3)
     hints('VOL -','VOL +')
 def tools():
@@ -1006,14 +1071,18 @@ def tools():
             hints(tr('ВЫКЛ','OFF'),tr('ЗАДАТЬ','SET'))
     elif screen=='app':
         head('BIKE OS CONNECT')
-        if portal.listener:
+        if link.enabled:
+            text('BLUETOOTH  '+('OK' if link.ready else player.phase),160,40,2)
+            text('PIN '+link.pin,160,78)
+            text('BIKEOS',160,112,3)
+        elif portal.listener:
             text('WI-FI   '+portal.ssid,160,34)
             text(tr('ПАРОЛЬ ','KEY ')+portal.key,160,62,2)
             text('IP '+portal.ip,160,91)
             text('PIN '+portal.pin,160,116,2)
         else:
-            text('ERROR '+app_error if app_error else tr('WI-FI ВЫКЛ','WI-FI OFF'),160,70)
-        hints(tr('НАЗАД','BACK'),tr('ВЫКЛ','OFF') if portal.listener else tr('ВКЛ','ON'))
+            text('ERROR '+app_error if app_error else 'B WI-FI / B 1S BLE',160,70)
+        hints(tr('НАЗАД','BACK'),tr('ВЫКЛ','OFF') if portal.listener or link.enabled else tr('ВКЛ','ON'))
     else:
         import lcd
         head('BIKEOS '+VERSION+' GPS')
@@ -1085,13 +1154,13 @@ def dashboards(v,val,units,clock):
             fb.fill_rect(10+i*5,160-h,4,h,2)
         return
     m=player
-    text('BT' if m.phase=='READY' else 'B > BT',267,4,2 if m.phase=='READY' else 3)
+    text('BT' if m.phase in ('READY','ANDROID') else 'B > BT',267,4,2 if m.phase in ('READY','ANDROID') else 3)
     text(val,111,25,1,2)
     text(units,251,35,2)
-    if m.phase=='READY':
+    if m.phase in ('READY','ANDROID'):
         text('PLAY' if m.playing else ('AMS' if m.playing is None else tr('ПАУЗА','PAUSE')),251,66,3)
     fb.hline(10,101,300,4)
-    if m.phase=='READY':
+    if m.phase in ('READY','ANDROID'):
         text(marquee(m.title) or tr('ВКЛЮЧИ ТРЕК','START PLAYBACK'),160,110,2)
         text(marquee(m.artist) or 'IPHONE',160,138,3)
     else:
@@ -1117,6 +1186,39 @@ def paint(v):
     sec=int(elapsed)
 
     clock=hm(local())
+    if page==20:
+        head('CONNECT   '+clock)
+        text('TEL '+(str(link.battery)+'%' if link.battery>=0 else '--')+'  ATOM '+remote.phase,160,41,3)
+        if link.weather and ms-link.weather[0]<3600000:
+            temp,wind,rain=link.weather[1]
+            text('%d C   %d KM/H'%(temp,wind),160,76)
+            text(tr('ОСАДКИ ','RAIN ')+str(rain)+'%',160,109,2)
+        else:text('BLE '+('OK' if link.ready else 'OFF'),160,83,2)
+        if link.notice:text(link.notice,160,140,2)
+        elif link.event:text(link.event,160,140,5)
+        elif link.armed:text('GUARD',160,140,2)
+        return
+    if page==21:
+        head(tr('МАРШРУТ','ROUTE')+'  '+clock)
+        if not points or not gps.pos:
+            text('CONNECT > GPS' if not gps.pos else tr('НУЖНЫ ТОЧКИ','ADD POINTS'),160,75)
+            return
+        meters,bearing=nav.vector(gps.pos,points[0])
+        if meters<=18:
+            points.pop(0)
+            text(tr('ТОЧКА','ARRIVED'),160,72,2)
+            return
+        angle=math.radians(bearing-(gps.course or 0))
+        for sign in (-1,1):
+            dx,dy=math.sin(angle),-math.cos(angle)
+            x,y=76+round(40*dx),96+round(40*dy)
+            for z in (-1,0,1):
+                fb.line(76-round(34*dx)+z,96-round(34*dy),x+z,y,2)
+                fb.line(x+z,y,x+z-round(20*dx+sign*15*dy),y-round(20*dy-sign*15*dx),2)
+        text(way.distance(meters),222,61,2)
+        text('N %d'%bearing if gps.course is None else tr('ПО КУРСУ','COURSE'),222,99)
+        text(tr('ОСТАЛОСЬ ','LEFT ')+str(len(points)),218,134,3)
+        return
     if page>=16:return rideplus.view(page-16,gps,fb,text,tr,clock,periods,cfg[1],history,check_save())
     if page==15:return coach.view(gps,fb,text,tr,clock,'ERR' if check_save() else gps.state(ms))
     if page>=12:return way.view(page,gps,fb,text,tr,clock)
@@ -1195,7 +1297,8 @@ def handle_remote():
         cmd=remote.command
         remote.command=None
         # Remote cannot dismiss alerts, interact with confirmations or change settings.
-        if cmd<=5:
+        if cmd==21 and link.ready:link.camera=(link.camera+1)%65536
+        elif cmd<=5:
             player.command((2,6,5,4,3)[cmd-1])
         elif cmd in (6,7) and screen=='ride':
             page=(page+(-1 if cmd==6 else 1))%PAGES
@@ -1243,6 +1346,13 @@ while True:
     if remote.enabled:remote.ride=gps
     remote.tick(ms,gps.v,1 if screen in arcades or screen=='echo' else 2 if screen=='games' else 0)
     handle_remote()
+    if link.enabled:
+        if not link.ready and player.phase=='ANDROID':
+            player.phase='CONNECT'
+            player.title=player.artist=''
+        link.sense(remote.values,ms)
+        try:link.tick(ms,api)
+        except Exception:player.stop()
     if portal.listener:
         try:portal.tick(ms,api)
         except Exception as e:
@@ -1267,10 +1377,12 @@ while True:
         tag=('alert',alerts[0])
     elif screen=='music':
         tag=(screen,player.phase,player.title,player.artist,player.volume,player.playing,player.message,ms//370 if max(len(player.title),len(player.artist))>20 else 0)
+    elif screen=='app':tag=(screen,ms//500)
     elif screen=='motion':tag=(screen,remote.phase,remote.values,ms//500,player.phase)
     elif screen=='cat':tag=(screen,ms//100)
     elif screen=='ride':
         tag=(screen,page,gps.seq,gps.state(ms),gps.sats,gps.alt,local() if page in (4,9) else hm(local()),training//1000,check_save())
+        if page>=20:tag+=(ms//500,)
         if page==7:tag+=(ms-gps.rx_at<=2500,gps.course)
         if page==15:tag=(screen,page,coach.reading(gps),gps.mm//1000000,gps.state(ms),hm(local()),check_save())
         if page==2:tag=(screen,page,None if gps.v is None else '%.1f'%speed,gps.state(ms),int(speed/10) if cfg[2]==7 else 0)

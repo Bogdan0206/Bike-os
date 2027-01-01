@@ -2,7 +2,7 @@
   "expo": {
     "name": "Bike OS Connect",
     "slug": "bike-os-connect",
-    "version": "1.1.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./icon.png",
     "userInterfaceStyle": "dark",
@@ -25,6 +25,9 @@
       "package": "com.bogdan0206.bikeosconnect",
       "permissions": [
         "android.permission.INTERNET"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -43,7 +46,23 @@
           "locationAlwaysPermission": false,
           "locationAlwaysAndWhenInUsePermission": false
         }
-      ]
+      ],
+      [
+        "react-native-ble-plx",
+        {
+          "neverForLocation": true,
+          "bluetoothAlwaysPermission": "Связь с BikeOS, передача показаний и управление с руля."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Снимок в открытом видоискателе с кнопки AtomS3.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      "./withPhone.cjs"
     ],
     "splash": {
       "backgroundColor": "#101516",

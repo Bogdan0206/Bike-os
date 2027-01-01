@@ -4,7 +4,7 @@ const b=require('./bike')
 test('format and ranks',()=>{
  assert.equal(b.clock(3681000),'01:01:21')
  assert.equal(b.rank(0),0);assert.equal(b.rank(5000),11)
- assert.equal(b.pages.length,20)
+ assert.equal(b.pages.length,22)
 })
 test('input boundaries',async()=>{
  await assert.rejects(b.request('example.com','123456'))
@@ -26,7 +26,7 @@ test('real firmware handlers',async()=>{
  const send=(cmd,n)=>b.request(ip,'012345',cmd,n)
  const tel=await send('phone',sample)
  assert.equal(tel.gps,'TEL');assert.equal(tel.speed,18);assert.equal(tel.sat,null);assert.equal(tel.alt,123);assert.equal(tel.heading,42)
- assert.equal((await send()).version,'4.3.0')
+ assert.equal((await send()).version,'5.0.0')
  assert.equal((await send('page',19)).page,19)
  assert.equal((await send('cfg3',2)).cfg[3],2)
  assert.equal((await send('target0',17)).targets[0],17)
@@ -56,4 +56,31 @@ test('local ride ignores duplicates, pauses and gaps',()=>{
 test('firmware timeout, UART fallback, midnight and bad packets',()=>{
  const {execFileSync}=require('node:child_process')
  execFileSync(process.env.PYTHON||'python',['../kit/tests/phone_test.py'])
+})
+test('BLE framing, PIN, GPS consent, camera and route screens',async()=>{
+ const {exchange,points}=require('./wire')
+ const {execFileSync}=require('node:child_process')
+ async function run(cmd='',value=0,consent=0,pin='012345',audio=[]){
+  let frames=[],result
+  return exchange({
+   async writeCharacteristicWithResponseForService(s,h,data){
+    assert.ok(Buffer.from(data,'base64').length<=20)
+    frames.push(data)
+   },
+   async readCharacteristicForService(){
+    if(!result)result=JSON.parse(execFileSync(process.env.PYTHON||'python',['../kit/tests/gatt5.py'],{encoding:'utf8',input:JSON.stringify(frames)}).trim().split('\n').pop())
+    return {value:result.shift()}
+   }
+  },99,[pin,cmd,value,62,5000,consent,audio])
+ }
+ await assert.rejects(run('',0,0,'999999'),/PIN/)
+ assert.equal((await run('phone',sample)).position,null)
+ const data=await run('phone',sample,1)
+ assert.deepEqual(data.position,[1000000,-2000000])
+ assert.equal(data.camera,0)
+ assert.ok(b.valid(data))
+ assert.equal((await run('track',points('1, 2\n3,4\n5,6\n7,8'))).page,21)
+ assert.throws(()=>points('91, 23'))
+ assert.equal((await run('guard',1)).guard,true)
+ assert.equal((await run('',0,0,'012345',[2,'d09a','41',1,20,45])).music[1],'К')
 })

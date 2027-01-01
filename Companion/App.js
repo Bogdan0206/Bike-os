@@ -1,3 +1,8 @@
+import {bluetooth,closeBLE} from './radio'
+import {Vibration} from 'react-native'
+import Extras from './Extras'
+import {useKeepAwake} from 'expo-keep-awake'
+function Awake(){useKeepAwake();return null}
 import usePhoneGPS from './PhoneGPS'
 import React,{useEffect,useRef,useState} from 'react'
 import {View,Text,Pressable,TextInput,ScrollView,StatusBar,StyleSheet,Alert,AppState,KeyboardAvoidingView,Platform,Share} from 'react-native'
@@ -35,16 +40,32 @@ function Goal({i,d,send}){
 function Main(){
  const [tab,go]=useState(4),[host,H]=useState('192.168.4.1'),[pin,P]=useState(''),[d,D]=useState(null),[err,E]=useState(''),[busy,B]=useState(false),[rides,R]=useState([]),[loaded,L]=useState(false),[msg,M]=useState('')
  const phone=usePhoneGPS()
+ const [ble,setBLE]=useState(true),[record,setRecord]=useState(false)
+ const trail=useRef([]),tracking=useRef(false),seen=useRef('')
+ function toggle(){tracking.current=!tracking.current;setRecord(tracking.current)}
+ function release(){closeBLE();tracking.current=false;setRecord(false);seen.current=''}
+ useEffect(()=>()=>closeBLE(),[])
  const lock=useRef(false),epoch=useRef(0),scroll=useRef(null)
  function jump(i){go(i);scroll.current?.scrollTo({y:0,animated:false});M('')}
- function disconnect(){phone.stop();epoch.current++;D(null);P('');M('');E('');jump(4)}
+ function disconnect(){release();phone.stop();epoch.current++;D(null);P('');M('');E('');jump(4)}
  async function send(cmd='',v=0,poll=false){
   if(lock.current){if(!poll)M('Обновление данных. Повтори нажатие.');return false}
   lock.current=true;const e=epoch.current
   if(!poll){B(true);M('')}
-  try{const x=await request(host,pin,cmd,v);if(e!==epoch.current)return false
+  try{
+   const x=ble?await bluetooth(pin,cmd,v,tracking.current):await request(host,pin,cmd,v)
+   if(e!==epoch.current)return false
+   if(ble&&tracking.current&&Array.isArray(x.position)){
+    const rows=trail.current,a=rows[rows.length-1],lat=x.position[0]/1e6,lon=x.position[1]/1e6
+    if(!a||a[1]!==lat||a[2]!==lon)rows.push([new Date().toISOString(),lat,lon])
+    if(rows.length>=5000){tracking.current=false;setRecord(false);M('Трек заполнен. Сохрани CSV.')}
+   }
+   if(x.event&&x.event!==seen.current)Vibration.vibrate([0,300,150,300])
+   seen.current=x.event
    D(x);E('');if(!d){phone.stop();jump(0)};if(cmd&&!poll)M(x.flash?'Ошибка записи на плате':'Готово');return !x.flash
-  }catch(ex){if(e===epoch.current){phone.stop();D(null);jump(4);E(/PIN|Ответ|Нужен|Проверь/.test(ex.message)?ex.message:'Нет ответа. Проверь сеть BIKEOS, IP и разрешение локальной сети.')}return false}
+  }catch(ex){if(e===epoch.current){
+   if(ble&&ex.message==='Ответ платы: CMD'){M('Команда сейчас недоступна');return false}
+   release();phone.stop();D(null);jump(4);E(/PIN|Ответ|Нуж|Проверь|Разреши|Включи|BikeOS/.test(ex.message)?ex.message:ble?'Нет связи Bluetooth. Проверь режим BLE и сопряжение.':'Нет ответа. Проверь сеть BIKEOS, IP и разрешение локальной сети.')}return false}
   finally{lock.current=false;B(false)}
  }
  useEffect(()=>{Storage.getItem(key).then(x=>{if(x)R(JSON.parse(x));L(true)}).catch(()=>E('Не удалось прочитать журнал'))},[])
@@ -53,18 +74,18 @@ function Main(){
   const id=setInterval(()=>{
    if(AppState.currentState!=='active'||lock.current)return
    const now=Date.now(),fix=phone.pending.current
-   if(fix&&phone.mode==='relay'&&d.version==='4.3.0'&&now-Date.UTC(2000,0,1)-fix[0]<=2000){
+   if(fix&&phone.mode==='relay'&&d.version!=='4.2.0'&&now-Date.UTC(2000,0,1)-fix[0]<=2000){
     phone.pending.current=null
     send('phone',fix,true)
    }else if(now>=next)send('',0,true)
    else return
-   next=now+2000
+   next=now+(ble?1000:2000)
   },250)
   return()=>clearInterval(id)
- },[!!d,host,pin,phone.mode])
+ },[!!d,host,pin,phone.mode,ble])
  const gpsPanel=<Card>
   <Row><T b size={20}>GPS телефона</T><Icon name="navigate" size={22} color={phone.mode?lime:muted}/></Row>
-  <T size={14} c={muted}>{d?'Координаты и скорость передаются на T-Display по Wi-Fi. При потере сигнала плата вернётся к модулю GPS.':'Спидометр без велокомпьютера. Координаты остаются на телефоне.'} Работает с открытым приложением.</T>
+  <T size={14} c={muted}>{d?'Координаты и скорость передаются на T-Display по '+(ble?'Bluetooth':'Wi-Fi')+'. При потере сигнала плата вернётся к модулю GPS.':'Спидометр без велокомпьютера. Координаты остаются на телефоне.'} Работает с открытым приложением.</T>
   {!!phone.info&&<T c={lime}>{phone.info}</T>}
   {phone.mode&&phone.ride.speed!=null&&<T c={lime}>Точность ±{phone.ride.accuracy} м · {phone.mode==='local'?'На телефоне':d?.gps==='TEL'?'На руле':'Ждём плату'}</T>}
   <Btn active={!phone.mode} title={phone.mode?'Остановить GPS':d?'Передавать на T-Display':'Включить GPS телефона'} on={()=>phone.mode?phone.stop():phone.start(!!d)}/>
@@ -72,18 +93,21 @@ function Main(){
  async function persist(list){try{await Storage.setItem(key,JSON.stringify(list));R(list);M('Журнал обновлён')}catch{E('Не удалось сохранить журнал')}}
  const level=d?rank(d.odo):0
  const command=(title,cmd,n,active=false)=><Btn key={title} title={title} active={active} disabled={busy} on={()=>send(cmd,n)}/>
- return <SafeAreaView style={{backgroundColor:ink,flex:1}}><StatusBar barStyle="light-content"/>
+ return <SafeAreaView style={{backgroundColor:ink,flex:1}}>{!!phone.mode&&<Awake/>}<StatusBar barStyle="light-content"/>
  <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}>
- <View style={{padding:18}}><Row><T b size={21}>Bike OS <T b size={21} c={lime}>connect</T></T><Pressable onPress={()=>jump(4)}><Row><Icon name="wifi" size={17} color={d?lime:muted}/><T size={13} c={d?lime:muted}>{d?'BIKEOS':'Офлайн'}</T></Row></Pressable></Row></View>
+ <View style={{padding:18}}><Row><T b size={21}>Bike OS <T b size={21} c={lime}>connect</T></T><Pressable onPress={()=>jump(4)}><Row><Icon name={ble?'bluetooth':'wifi'} size={17} color={d?lime:muted}/><T size={13} c={d?lime:muted}>{d?(ble?'BLE':'BIKEOS'):'Офлайн'}</T></Row></Pressable></Row></View>
+ {!!d?.event&&<Btn title={d.event==='MOVE'?'Движение велосипеда · снять с охраны':'Возможный удар · закрыть'} active on={()=>send('guard',0)}/>}
  {!!msg&&<T style={{paddingHorizontal:18}} c={lime}>{msg}</T>}
  <ScrollView ref={scroll} keyboardShouldPersistTaps="handled" contentContainerStyle={{padding:16,gap:14,paddingBottom:40}}>
  {!!err&&<T c="#ffad8b">{err}</T>}
- {tab===4&&!d&&<><T size={31} b>Подключение</T><Card><Icon name="bicycle" color={lime} size={52}/><T b size={20}>T-Display S3 · 4.2 / 4.3</T>
+ {tab===4&&!d&&<><T size={31} b>Подключение</T><Card><Icon name="bicycle" color={lime} size={52}/><T b size={20}>T-Display S3</T>
+ <Row><Btn title="Bluetooth" active={ble} disabled={busy} on={()=>{setBLE(true);P('');E('')}}/><Btn title="Wi-Fi" active={!ble} disabled={busy} on={()=>{setBLE(false);P('');E('')}}/></Row>
+ {ble?<T>На BikeOS 5.0 открой «Приложение» и удерживай B одну секунду. Введи PIN с экрана и подтверди системное сопряжение с BikeOS.</T>:<>
  <T>1. На плате открой «Приложение» и нажми B.</T><T>2. В настройках Wi-Fi телефона выбери BIKEOS и введи пароль с экрана платы. Останься в сети без интернета.</T><T>3. Вернись сюда и введи PIN.</T>
- <T c={muted}>IP велокомпьютера</T><TextInput style={s.input} value={host} onChangeText={H} autoCorrect={false} keyboardType="decimal-pad"/>
+ <T c={muted}>IP велокомпьютера</T><TextInput style={s.input} value={host} onChangeText={H} autoCorrect={false} keyboardType="decimal-pad"/></>}
  <TextInput style={s.input} placeholder="PIN из 6 цифр" placeholderTextColor={muted} value={pin} maxLength={6} keyboardType="number-pad" onChangeText={P} secureTextEntry/>
  <Btn title={busy?'Подключение…':'Подключиться'} active disabled={busy||pin.length!==6} on={()=>send()}/></Card>
- <T size={14} c={muted}>Перед подключением отключи музыку и пульт Atom в меню платы. Без платы открой «Поездка» для GPS телефона.</T></>}
+ <T size={14} c={muted}>{ble?'AtomS3 можно включить в меню платы.':'Перед подключением отключи музыку и пульт Atom в меню платы.'} Без платы открой «Поездка» для GPS телефона.</T></>}
  {tab===0&&!d&&<>
   {gpsPanel}
   <Card><Gauge speed={phone.ride.speed}/><Row><Metric title="Путь, км" value={phone.ride.km.toFixed(2)}/><Metric title="В движении" value={clock(phone.ride.time)}/></Row>
@@ -94,19 +118,19 @@ function Main(){
  {tab!==3&&tab!==4&&!d&&<Btn title="Подключить BikeOS" active on={()=>jump(4)}/>}
  {d&&d.alerts.length>0&&<Card><T b>{['Таймер','Пора отдохнуть','Будильник','Тренировка завершена','Цель достигнута','Пора попить','Пора на ТО','Цель дня','Цель недели','Цель месяца','Фокус завершён','Перерыв окончен'][d.alerts[0]]||'Уведомление'}</T>{command('Закрыть','dismiss',0)}</Card>}
  {d&&tab===0&&<>
- {d.version==='4.3.0'?gpsPanel:<T c={muted}>Для передачи GPS телефона нужна BikeOS 4.3.0. Без подключения доступен отдельный спидометр.</T>}
+ {d.version!=='4.2.0'?gpsPanel:<T c={muted}>Для передачи GPS телефона нужна BikeOS 4.3.0. Без подключения доступен отдельный спидометр.</T>}
  <Card><Row><T c={lime} b>GPS · {d.gps==='TEL'?'Телефон':d.gps}</T><T>{d.clock}</T></Row><Gauge speed={d.speed}/><Row><Metric title="Путь, км" value={d.dist.toFixed(2)}/><Metric title="В движении" value={clock(d.moving)}/></Row>
  <Row><Metric title="Средняя, км/ч" value={d.moving?(d.dist*3600000/d.moving).toFixed(1):'—'}/><Metric title="Макс., км/ч" value={d.peak}/></Row></Card>
  <Card><Row><Cat/><View style={{flex:1}}><T b size={19}>{ranks[level]}</T><T c={muted}>{d.odo} км · Уровень {level+1}</T></View></Row><Bar n={level===11?1:(d.odo-levels[level])/(levels[level+1]-levels[level])}/><T>{level===11?'Кот прошёл игру!':'До нового уровня '+(levels[level+1]-d.odo).toFixed(2)+' км'}</T></Card>
  <Btn title="Сохранить снимок поездки" active disabled={!loaded} on={()=>persist([{at:Date.now(),km:d.dist,max:d.peak,time:d.moving},...rides].slice(0,200))}/>
  <Card><T b>Спутники   {d.sat??'—'}    ·    Высота   {d.alt??'—'} м</T><T>Курс   {d.heading??'—'}°</T>{d.splits.map((n,i)=><Row key={i}><T>Километр {d.kmCount-i}</T><T c={lime}>{clock(n)}</T></Row>)}</Card></>}
  {d&&tab===1&&<><T size={30} b>Цели</T><T c={muted}>{d.dated?'Укажи цель в километрах. Ноль отключает цель.':'Ждём дату GPS. Цели можно менять уже сейчас.'}</T>{[0,1,2].map(i=><Goal key={i} {...{d,send,i}}/>)}</>}
- {d&&tab===2&&<><Card><T b>Таймер</T><T size={32}>{clock(Math.ceil(d.timer/1000)*1000)}</T><Row>{[5,15,25].map(n=>command(n+' мин','timer',60*n))}</Row>{command(d.run?'Пауза':'Старт','run',+!d.run,true)}</Card>
+ {d&&tab===2&&<>{ble&&<Extras {...{d,send,Btn,T,Row,s,Card,record,toggle,trail}}/>}<Card><T b>Таймер</T><T size={32}>{clock(Math.ceil(d.timer/1000)*1000)}</T><Row>{[5,15,25].map(n=>command(n+' мин','timer',60*n))}</Row>{command(d.run?'Пауза':'Старт','run',+!d.run,true)}</Card>
  <Card><T b>Секундомер</T><T size={32}>{clock(d.chrono)}</T><Row>{command(d.count?'Пауза':'Старт','chrono',+!d.count,true)}{d.count?command('Круг','lap',0):<Btn title="Сброс" on={()=>Alert.alert('Сбросить круги и время?','',[{text:'Отмена'},{text:'Сброс',onPress:()=>send('clear',0)}])}/>}</Row>{d.laps.map((n,i)=><T key={i}>{i+1} · {clock(n)}.{Math.floor(n%1000/100)}</T>)}</Card>
- <T size={23} b>Экран на руле</T>{pages.map((p,i)=>command((i+1)+' · '+p,'page',i,d.page===i))}</>}
+ <T size={23} b>Экран на руле</T>{pages.slice(0,d.version==='5.0.0'?22:20).map((p,i)=>command((i+1)+' · '+p,'page',i,d.page===i))}</>}
  {tab===3&&<><T size={30} b>Журнал</T><T c={muted}>Последние 200 снимков на этом телефоне</T>{!rides.length&&<T>Подключись к плате и сохрани первую поездку.</T>}
  {rides.map((r,i)=><Card key={r.at}><T c={muted}>{new Date(r.at).toLocaleString('ru-RU')}</T><T size={25} b>{r.km} км   ·   {clock(r.time)}</T><T>Максимум {r.max} км/ч</T><Row><Btn title="Поделиться" on={()=>Share.share({message:'Bike OS connect · '+r.km+' км за '+clock(r.time)+' · максимум '+r.max+' км/ч'}).catch(()=>E('Отправка недоступна'))}/><Btn title="Удалить" on={()=>Alert.alert('Удалить снимок?','',[{text:'Отмена'},{text:'Удалить',onPress:()=>persist(rides.filter(x=>x.at!==r.at))}])}/></Row></Card>)}</>}
- {tab===4&&d&&<><T b size={27}>BikeOS {d.version}</T><T c={muted}>{host} · обновление каждые 2 с</T><Btn title="Отключиться" on={disconnect}/>{configs.map(([title,...opts],i)=><Card key={title}><T b>{title}</T><View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{opts.map((a,j)=>command(a,'cfg'+i,j,d.cfg[i]===j))}</View></Card>)}{command('Сделать текущий экран стартовым','cfg6',d.page)}{command('Сохранить прогресс на плате','save',0)}</>}
+ {tab===4&&d&&<><T b size={27}>BikeOS {d.version}</T><T c={muted}>{ble?'Bluetooth LE · 1 с':host+' · 2 с'}</T><Btn title="Отключиться" on={disconnect}/>{configs.map(([title,...opts],i)=><Card key={title}><T b>{title}</T><View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{opts.map((a,j)=>command(a,'cfg'+i,j,d.cfg[i]===j))}</View></Card>)}{command('Сделать текущий экран стартовым','cfg6',d.page)}{command('Сохранить прогресс на плате','save',0)}</>}
  </ScrollView></KeyboardAvoidingView>
  <View style={[s.row,{gap:0,paddingVertical:10,borderTopWidth:1,borderColor:'#314042'}]}>{tabs.map(([icon,name],i)=><Pressable key={name} onPress={()=>jump(i)} style={{flex:1,alignItems:'center',gap:4}}><Icon name={icon} size={23} color={i===tab?lime:muted}/><T size={11} c={i===tab?lime:muted}>{name}</T></Pressable>)}</View>
  </SafeAreaView>

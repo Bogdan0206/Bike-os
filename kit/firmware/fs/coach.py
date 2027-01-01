@@ -30,7 +30,7 @@ def view(gps,fb,text,tr,clock,state):
     val='--' if n is None else '%d.%d'%(n//10,n%10)
     text(tr('СПОРТ +','SPORT +'),55,1,2)
     text(clock,161,1,1)
-    text(state+' 16/20',259,1,3)
+    text(state+' 16/22',259,1,3)
     fb.hline(10,24,300,4)
     text(val,115,31,1,2 if len(val)==5 else True)
     text(tr('КМ/Ч','KM/H'),268,84,3)

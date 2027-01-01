@@ -93,7 +93,7 @@ class Motion:
                     self.rxseq=seq;self.last_rx=now
                     flag,ax,ay,az,gx,gy,gz,token,cmd,unused=struct.unpack('<B6bBBB',p[2:])
                     self.values=(ax*.05,ay*.05,az*.05,gx*5,gy*5,gz*5) if flag&1 else None
-                    if token and token!=self.token and 1<=cmd<=20:
+                    if token and token!=self.token and 1<=cmd<=21:
                         self.token=token;self.command=cmd
                 self.phase='READY';self.next_at=now+130
         elif e==17 and d[1]==self.wh:
@@ -111,7 +111,7 @@ class Motion:
             kind=7
         elif k==0 or k==4:
             v=65535 if speed is None else int(min(65534,max(0,speed*10)))
-            data=struct.pack('<BBBBH',1 if p.phase=='READY' else 0,2 if p.playing is None else int(p.playing),255 if p.volume is None else p.volume,self.token,v)+bytes([screen])
+            data=struct.pack('<BBBBH',1 if p.phase in ('READY','ANDROID') else 0,2 if p.playing is None else int(p.playing),255 if p.volume is None else p.volume,self.token,v)+bytes([screen])
             kind=0
         else:
             title=k<=3
