@@ -1,29 +1,37 @@
-# Bike-os
-Велокомпьютер и пульт на MicroPython, приложение Bike OS connect на React Native и Expo.
+# Bike OS Connect 1.0.0
 
-| Компонент | Путь | Версия |
-|---|---|---|
-| LILYGO T-Display S3 | kit/firmware | 4.2.0 |
-| M5Stack AtomS3 с экраном | kit/atoms3 | 4.2.0 |
-| iOS и Android | Companion | 1.0.0 |
+Установочные файлы для BikeOS 4.2.0. Открой файл и нажми **Download raw file**. В приватный репозиторий нужно войти через GitHub.
 
-## Первый запуск
-В корне проекта выполните `python setup_pair.py`. Скрипт создаёт общий локальный ключ двух плат, повторный запуск оставляет его прежним. Для сохранения существующей пары до запуска скопируйте свой старый motion_key.py в kit/atoms3. С новым ключом обновите обе платы из одной папки.
-Не публикуйте ключ, резервные копии или собранный образ с ключом. base.bin — исходный загрузочный образ MicroPython без файлов проекта.
+| Платформа | Файл | Установка |
+| --- | --- | --- |
+| Android | [Скачать ZIP с APK](https://github.com/Bogdan0206/Bike-os/actions/runs/53099798964/artifacts/18385464037) до 15 января 2027 г. | APK с тестовой подписью для личной установки |
+| iOS 15.1+ | [BikeOS-Connect-unsigned.ipa](./BikeOS-Connect-unsigned.ipa) | Нужна собственная подпись |
+| Linux | [PedalSign-Linux-0.1.zip](./PedalSign-Linux-0.1.zip) | Тестовая утилита для подписи по USB, IPA уже внутри |
 
-## Проверка и сборка
-В корне проекта
-```sh
-python -m pip install littlefs-python Pillow
-python kit/firmware/build.py
-python kit/tests/test_motion.py
-cd Companion
-npm ci
-npm test
-npx expo export --platform all
+[Контрольные суммы SHA-256](./SHA256SUMS) · [Инструкция PedalSign](./PedalSign/README.md) · [Исходники приложения](https://github.com/Bogdan0206/Bike-os/tree/4a4b5dfa258c328aa7efc1e6261a133efdc58c89/Companion)
+
+Для подключения отключи музыку и пульт AtomS3 в меню T-Display. Открой «Приложение», нажми B, подключись к Wi-Fi BIKEOS и введи PIN с экрана в приложении. Доступ в интернет через эту сеть не нужен.
+
+Сборки Android и iOS проверены в GitHub Actions. Установка на реальных телефонах и автоподпись через Apple ID пока не проверены. Для PedalSign используй ZIP с полной структурой файлов.
+
+## Постоянная копия Android
+
+Скачай обе части в одну папку. [Часть 1](./BikeOS-Connect-android.zip.001) · [Часть 2](./BikeOS-Connect-android.zip.002). Открой первую часть в 7-Zip и извлеки APK. Если скачиваешь целую ветку через Code → Download ZIP, сначала распакуй внешний архив.
+
+В PowerShell на Windows можно собрать и распаковать архив без 7-Zip.
+
+```powershell
+cmd /c copy /b BikeOS-Connect-android.zip.001+BikeOS-Connect-android.zip.002 Android.zip
+Expand-Archive -Path Android.zip -DestinationPath Android
+Get-FileHash .\Android\BikeOS-Connect.apk
 ```
-Для Windows вместо python можно использовать py, если python также доступен для npm test.
-Подробности установки в [START_RU.txt](START_RU.txt) и [kit/README_RU.txt](kit/README_RU.txt).
-В GitHub Actions используется временный ключ. Прошивка и секреты не публикуются.
-Экспорт Expo проверяет сборку JavaScript. Для установки на телефоны нужно собрать и подписать приложения.
-Аппаратные тесты на реальных устройствах ещё предстоят.
+
+В Linux
+
+```sh
+cat BikeOS-Connect-android.zip.001 BikeOS-Connect-android.zip.002 > Android.zip
+unzip Android.zip BikeOS-Connect.apk
+sha256sum BikeOS-Connect.apk
+```
+
+SHA-256 готового APK — `ceaf49154df314d1443c05513a6e0ac9b29f480938d6912ff693ba6053713257`.
