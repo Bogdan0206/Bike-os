@@ -1,0 +1,37 @@
+name: BikeOS release notices
+on:
+  pull_request:
+    types: [opened]
+    branches: [pedalsign-020]
+    paths: ['.github/workflows/release-gps-note.yml']
+permissions: {}
+jobs:
+  notes:
+    if: github.repository == 'Bogdan0206/Bike-os' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'gps-release-note'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    permissions:
+      contents: write
+    steps:
+      - name: Prepend warning and verify both descriptions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTICE: |-
+            > [!WARNING]
+            > **BikeOS — проект, целиком созданный в стиле вайбкодинга.** Весь код написан с помощью ИИ. В прошивке и приложении возможны баги.
+            >
+            > Совместимость с вашим GPS-модулем не гарантирована. BikeOS может не получать координаты или неверно показывать скорость и расстояние. Перед поездкой сверьте распиновку и скорость UART с настройками прошивки, затем проверьте приём на открытом месте.
+        run: |
+          set -euo pipefail
+          for tag in v4.2.0 pedalsign-v0.2.0; do
+            api="repos/Bogdan0206/Bike-os/releases"
+            gh api "$api/tags/$tag" > original.json
+            id=$(jq -er --arg tag "$tag" 'select(.tag_name == $tag and .draft == false) | .id' original.json)
+            jq --arg notice "$NOTICE" '{body: ((.body // "") | if startswith($notice) then . else $notice + "\n\n" + . end)}' original.json > edit.json
+            if ! jq -e --slurpfile edit edit.json '.body == $edit[0].body' original.json >/dev/null; then
+              gh api -X PATCH "$api/$id" --input edit.json --silent
+            fi
+            gh api "$api/$id" | jq -e --slurpfile edit edit.json --slurpfile old original.json '(.body == $edit[0].body) and (.tag_name == $old[0].tag_name) and ([.assets[].id] == [$old[0].assets[].id])'
+            echo "Verified $tag"
+          done
+
