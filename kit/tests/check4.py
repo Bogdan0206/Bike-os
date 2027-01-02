@@ -56,3 +56,37 @@ assert reloaded['preferences'].put([1,1,0,1,0,1,8,300,0])
 legacy=bench.boot()
 assert legacy['page_mask']==(1<<22)-1 and legacy['page']==8
 print('Screen selection, Atom, restart and legacy migration OK')
+
+# Local input and power transitions, no actual reset or deep sleep.
+import sys,types
+d=bench.boot()
+exec('down=[None,None]'+open('main.py').read().split('down=[None,None]',1)[1].split('dirty=True\ndrawn=start')[0],d)
+pressed=[1,1]
+d['buttons']=[lambda:pressed[0],lambda:pressed[1]]
+def poll(t,a,b):
+    pressed[:]=[a,b]
+    d['time'].ticks_ms=lambda:t
+    d['poll']()
+poll(0,0,1);poll(100,0,0);poll(1599,0,0)
+assert d['power_pick']==-1
+poll(1600,0,0);poll(2000,0,1);poll(2300,1,1)
+assert d['power_pick']==0 and not d['pending']
+d['paint'](0)
+key=d['power_key']
+key(0,False);key(1,False);d['paint'](0)
+key(1,False);assert d['power_confirm']
+key(0,False);assert not d['power_confirm']
+calls=[]
+sys.modules['machine']=types.SimpleNamespace(reset=lambda:calls.append('reset'),deepsleep=lambda:calls.append('sleep'))
+sys.modules['esp32']=types.SimpleNamespace(WAKEUP_ALL_LOW=0,wake_on_ext0=lambda **kw:calls.append('wake'))
+sys.modules['lcd']=types.SimpleNamespace(cmd=lambda *a:None,power=lambda v:None)
+key(1,False);key(1,True)
+assert calls==['wake','sleep']
+key(0,False);key(1,False);key(1,True)
+assert calls[-1]=='reset'
+key(0,False);key(1,False);key(1,True)
+assert calls==['wake','sleep','reset','sleep']
+d['checkpoint']=lambda:False
+key(1,False);key(1,True)
+assert d['power_error']=='FLASH ERROR' and len(calls)==4
+print('Power chord, confirmation, wake, reset and save failure OK')
