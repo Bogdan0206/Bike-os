@@ -1,0 +1,9 @@
+[Unit]
+Description=PedalSign daily refresh when iPhone is connected
+[Timer]
+OnCalendar=*-*-* *:00,15,30,45:00
+OnStartupSec=1min
+Persistent=true
+Unit=pedalsign.service
+[Install]
+WantedBy=timers.target

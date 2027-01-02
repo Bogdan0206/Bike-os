@@ -1,0 +1,64 @@
+name: PedalSign 0.2.0
+on:
+  push:
+    branches: [pedalsign-020]
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+      NODE_ENV: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build unsigned Connect for iPhone
+        working-directory: Companion
+        run: |
+          set -eo pipefail
+          npm ci --include=dev
+          npx expo prebuild --platform ios --no-install
+          cd ios
+          pod install
+          scheme=$(basename *.xcodeproj .xcodeproj)
+          xcodebuild -quiet -workspace "$scheme.xcworkspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          mkdir Payload
+          cp -R "$RUNNER_TEMP"/Build/Build/Products/Release-iphoneos/*.app Payload/
+          test -s Payload/*.app/main.jsbundle
+          ditto -c -k --keepParent Payload ../../PedalSign/BikeOS-Connect-unsigned.ipa
+      - run: bash PedalSign/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pedalsign-dist
+          if-no-files-found: error
+          path: |
+            PedalSign/BikeOS-Connect-unsigned.ipa
+            PedalSign/PedalSign-Linux-0.2.0.zip
+            PedalSign/RELEASE.md
+  release:
+    needs: ios
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pedalsign-dist
+      - name: Publish new release only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          unzip -tq PedalSign-Linux-0.2.0.zip
+          sha256sum PedalSign-Linux-0.2.0.zip BikeOS-Connect-unsigned.ipa > SHA256SUMS
+          gh release create pedalsign-v0.2.0 -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "PedalSign 0.2.0 · Bike OS Connect 2.1.0" --notes-file RELEASE.md PedalSign-Linux-0.2.0.zip BikeOS-Connect-unsigned.ipa SHA256SUMS

@@ -1,0 +1,8 @@
+[Unit]
+Description=PedalSign USB tick
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=true
+ExecStart=%h/.local/bin/pedalsign tick
+TimeoutStartSec=11min

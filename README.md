@@ -3,9 +3,12 @@
 
 | Компонент | Путь | Версия |
 |---|---|---|
-| LILYGO T-Display S3 | kit/firmware | 4.2.0 |
-| M5Stack AtomS3 с экраном | kit/atoms3 | 4.2.0 |
-| iOS и Android | Companion | 1.0.0 |
+| LILYGO T-Display S3 | kit/firmware | 5.1.0 |
+| M5Stack AtomS3 с экраном | kit/atoms3 | 5.2.0 |
+| iOS и Android | Companion | 2.1.0 |
+| Подпись IPA на Linux | [PedalSign](PedalSign/README.md) | 0.2.0 |
+
+[Скачать PedalSign c Bike OS Connect](https://github.com/Bogdan0206/Bike-os/releases/tag/pedalsign-v0.2.0) · [Что изменилось](PedalSign/RELEASE.md)
 
 ## Первый запуск
 В корне проекта выполните `python setup_pair.py`. Скрипт создаёт общий локальный ключ двух плат, повторный запуск оставляет его прежним. Для сохранения существующей пары до запуска скопируйте свой старый motion_key.py в kit/atoms3. С новым ключом обновите обе платы из одной папки.
