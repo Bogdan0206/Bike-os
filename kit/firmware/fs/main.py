@@ -1135,7 +1135,7 @@ def tools():
         hints(tr('НАЗАД','BACK'),tr('ВЫКЛ','OFF') if portal.listener or link.enabled else tr('ВКЛ','ON'))
     else:
         import lcd
-        head('BIKEOS '+VERSION+' GPS')
+        head('BIKEOS '+VERSION+' R2')
         text('LCD  '+('FAST' if lcd.fast else 'COMPAT'),160,44)
         text('RAM  %d KB'%(gc.mem_free()//1024),160,77,2)
         text('UP  %d:%02d:%02d'%(ms//3600000,ms//60000%60,ms//1000%60),160,109)
@@ -1225,10 +1225,10 @@ power_until=0
 chord_at=None
 swallow=False
 def power_view():
-    labels=tr(('ВЫХОД','POWER OFF','RESTART','SHUTDOWN'),('BACK','POWER OFF','RESTART','SHUTDOWN'))
+    labels=tr(('ВЫХОД','POWER OFF','RESTART','SLEEP'),('BACK','POWER OFF','RESTART','SLEEP'))
     if power_confirm:
         head(labels[power_pick]+'?')
-        text(tr(('','СОН ДО КНОПКИ B','ПЕРЕЗАГРУЗКА','ТОЛЬКО RESET'),('','SLEEP UNTIL B','REBOOT','RESET ONLY'))[power_pick],160,51,2)
+        text(tr(('','ТОЛЬКО RESET','ПЕРЕЗАГРУЗКА','СОН ДО КНОПКИ B'),('','RESET ONLY','REBOOT','SLEEP UNTIL B'))[power_pick],160,51,2)
         text(tr('УДЕРЖИВАЙ B 1 С','HOLD B 1 SEC'),160,97)
         hints(tr('ОТМЕНА','CANCEL'),tr('ДА','YES'))
     else:
@@ -1252,7 +1252,7 @@ def power_run(choice):
         if not buttons[1]():
             power_error='RELEASE B'
             return
-        if choice==1:
+        if choice==3:
             esp32.wake_on_ext0(pin=buttons[1],level=esp32.WAKEUP_ALL_LOW)
         if remote.enabled:remote.disable()
         if player.ble is not None:player.stop()

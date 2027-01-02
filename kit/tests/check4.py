@@ -78,14 +78,14 @@ key(1,False);assert d['power_confirm']
 key(0,False);assert not d['power_confirm']
 calls=[]
 sys.modules['machine']=types.SimpleNamespace(reset=lambda:calls.append('reset'),deepsleep=lambda:calls.append('sleep'))
-sys.modules['esp32']=types.SimpleNamespace(WAKEUP_ALL_LOW=0,wake_on_ext0=lambda **kw:calls.append('wake'))
+sys.modules['esp32']=types.SimpleNamespace(WAKEUP_ALL_LOW=0,wake_on_ext0=lambda **kw:calls.append('wake' if kw=={'pin':d['buttons'][1],'level':0} else 'wrong'))
 sys.modules['lcd']=types.SimpleNamespace(cmd=lambda *a:None,power=lambda v:None)
 key(1,False);key(1,True)
-assert calls==['wake','sleep']
+assert calls==['sleep']
 key(0,False);key(1,False);key(1,True)
 assert calls[-1]=='reset'
 key(0,False);key(1,False);key(1,True)
-assert calls==['wake','sleep','reset','sleep']
+assert calls==['sleep','reset','wake','sleep']
 d['checkpoint']=lambda:False
 key(1,False);key(1,True)
 assert d['power_error']=='FLASH ERROR' and len(calls)==4
