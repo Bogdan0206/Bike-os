@@ -1217,8 +1217,77 @@ def dashboards(v,val,units,clock):
         text(tr('ДЕРЖИ B','HOLD B')+' > '+tr('МУЗЫКА','MUSIC'),160,110,2)
         text(m.phase if m.phase!='OFF' else 'IPHONE',160,138,3)
 
+# Modal overlay, controlled by local keys only. Keep the underlying page.
+power_pick=-1
+power_confirm=False
+power_error=''
+power_until=0
+chord_at=None
+swallow=False
+def power_view():
+    labels=tr(('ВЫХОД','POWER OFF','RESTART','SHUTDOWN'),('BACK','POWER OFF','RESTART','SHUTDOWN'))
+    if power_confirm:
+        head(labels[power_pick]+'?')
+        text(tr(('','СОН ДО КНОПКИ B','ПЕРЕЗАГРУЗКА','ТОЛЬКО RESET'),('','SLEEP UNTIL B','REBOOT','RESET ONLY'))[power_pick],160,51,2)
+        text(tr('УДЕРЖИВАЙ B 1 С','HOLD B 1 SEC'),160,97)
+        hints(tr('ОТМЕНА','CANCEL'),tr('ДА','YES'))
+    else:
+        head(power_error or tr('ПИТАНИЕ','POWER'))
+        listview(labels,power_pick)
+def power_run(choice):
+    global power_error,power_confirm
+    power_confirm=False
+    try:
+        import machine,os
+        save()
+        if preferences.failed or not checkpoint():
+            power_error='FLASH ERROR'
+            return
+        if player.ble is not None:player.save()
+        if hasattr(os,'sync'):os.sync()
+        if choice==2:
+            machine.reset()
+            return
+        import esp32,lcd
+        if not buttons[1]():
+            power_error='RELEASE B'
+            return
+        if choice==1:
+            esp32.wake_on_ext0(pin=buttons[1],level=esp32.WAKEUP_ALL_LOW)
+        if remote.enabled:remote.disable()
+        if player.ble is not None:player.stop()
+        if portal.listener:stop_wifi()
+        pwm.duty(0)
+        lcd.cmd(0x28)
+        lcd.cmd(0x10)
+        sleep_ms(125)
+        lcd.power(0)
+        machine.deepsleep()
+    except Exception as exc:
+        print('Power:',repr(exc))
+        power_error='POWER ERROR'
+        try:
+            import lcd
+            lcd.power(1)
+            lcd.cmd(0x11)
+            sleep_ms(125)
+            lcd.cmd(0x29)
+            light()
+        except Exception:pass
+def power_key(key,hold):
+    global power_pick,power_confirm,power_error,power_until
+    power_error=''
+    if power_confirm:
+        if not key or ms>=power_until:power_confirm=False
+        elif hold:power_run(power_pick)
+    elif not key:
+        power_pick=-1 if hold else (power_pick+1)%4
+    elif not power_pick:power_pick=-1
+    else:
+        power_confirm=True
+        power_until=ms+10000
 def paint(v):
-    if screen=='cat' and not alerts and cat_frame():return
+    if power_pick<0 and screen=='cat' and not alerts and cat_frame():return
     for i,c in enumerate((0x28363c,0xff5967,0xffab38,0x101416)):rgb(4+i,c)
     mode=cfg[2]
     accent=(0x49eab0,0x51b8ff,0xffab3d,0xff536a,0xb78aff,0xffffff,0x29caaa)[min(6,mode)]
@@ -1228,6 +1297,7 @@ def paint(v):
     rgb(1,0 if cfg[4] else 0xffffff)
     rgb(3,0x394951 if cfg[4] else 0x9babb8)
     fb.fill(0)
+    if power_pick>=0:return power_view()
     if screen!='ride' or alerts:
         tools()
         return
@@ -1374,9 +1444,31 @@ def handle_remote():
 down=[None,None]
 pending=[]
 def poll():
+    global chord_at,swallow,power_pick,power_confirm,power_error,dirty
     now=time.ticks_ms()
-    for i,p in enumerate(buttons):
-        if not p():
+    a,b=buttons[0](),buttons[1]()
+    if swallow:
+        if a and b:swallow=False
+        return
+    if not a and not b:
+        if chord_at is None:
+            chord_at=now
+            down[0]=down[1]=None
+            del pending[:]
+        elif time.ticks_diff(now,chord_at)>=1500:
+            power_pick=0 if power_pick<0 else -1
+            power_confirm=False
+            power_error=''
+            dirty=True
+            chord_at=None
+            swallow=True
+        return
+    if chord_at is not None:
+        chord_at=None
+        swallow=not (a and b)
+        return
+    for i,p in enumerate((a,b)):
+        if not p:
             if down[i] is None:down[i]=now
         elif down[i] is not None:
             pressed=down[i]
@@ -1395,7 +1487,8 @@ while True:
     if player.ble is not None:player.tick(ms)
     if remote.enabled:remote.ride=gps
     remote.tick(ms,gps.v,1 if screen in arcades or screen=='echo' else 2 if screen=='games' else 0)
-    handle_remote()
+    if power_pick<0:handle_remote()
+    else:remote.command=None
     if link.enabled:
         if not link.ready and player.phase=='ANDROID':
             player.phase='CONNECT'
@@ -1411,9 +1504,11 @@ while True:
             app_error='HTTP'
             dirty=True
     poll()
+    if power_confirm and ms>=power_until:power_confirm=False
     while pending:
         key,hold,pressed=pending.pop(0)
-        action(key,hold,pressed)
+        if power_pick>=0:power_key(key,hold)
+        else:action(key,hold,pressed)
         dirty=True
     if screen=='echo':echo.tick(ms,gps.v,bool(alerts))
     if screen in arcades and arcade_tick():dirty=True
@@ -1423,7 +1518,8 @@ while True:
         elif game=='wait' and ms>=due:
             game='go'
             new_signal=dirty=True
-    if alerts:
+    if power_pick>=0:tag=('power',power_pick,power_confirm,power_error)
+    elif alerts:
         tag=('alert',alerts[0])
     elif screen=='music':
         tag=(screen,player.phase,player.title,player.artist,player.volume,player.playing,player.message,ms//370 if max(len(player.title),len(player.artist))>20 else 0)
@@ -1450,7 +1546,7 @@ while True:
     if dirty or tag!=drawn:
         paint(speed)
         split=320
-        if screen=='ride' and not alerts and not dirty:
+        if power_pick<0 and screen=='ride' and not alerts and not dirty:
             if page in (0,1):split=207
             elif page==9:split=144
         show(poll,split)
