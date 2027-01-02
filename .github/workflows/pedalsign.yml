@@ -1,11 +1,14 @@
 name: PedalSign 0.2.0
 on:
-  push:
-    branches: [pedalsign-020]
+  pull_request:
+    types: [opened, synchronize]
+    branches: [atom-ui-520]
+    paths: ['.github/workflows/pedalsign.yml', 'PedalSign/**']
 permissions:
   contents: read
 jobs:
   ios:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'pedalsign-020' && github.repository == 'Bogdan0206/Bike-os'
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -15,6 +18,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -61,9 +65,10 @@ jobs:
           name: pedalsign-dist
       - name: Publish new release only
         env:
+          RELEASE_COMMIT: ${{ github.event.pull_request.head.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           unzip -tq PedalSign-Linux-0.2.0.zip
           sha256sum PedalSign-Linux-0.2.0.zip BikeOS-Connect-unsigned.ipa > SHA256SUMS
-          gh release create pedalsign-v0.2.0 -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "PedalSign 0.2.0 · Bike OS Connect 2.1.0" --notes-file RELEASE.md PedalSign-Linux-0.2.0.zip BikeOS-Connect-unsigned.ipa SHA256SUMS
+          gh release create pedalsign-v0.2.0 -R "$GITHUB_REPOSITORY" --target "$RELEASE_COMMIT" --latest=false --title "PedalSign 0.2.0 · Bike OS Connect 2.1.0" --notes-file RELEASE.md PedalSign-Linux-0.2.0.zip BikeOS-Connect-unsigned.ipa SHA256SUMS
