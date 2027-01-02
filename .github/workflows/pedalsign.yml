@@ -1,0 +1,70 @@
+name: PedalSign 0.2.0
+on:
+  pull_request:
+    types: [opened, synchronize]
+    branches: [atom-ui-520]
+    paths: ['.github/workflows/pedalsign.yml', 'PedalSign/**']
+permissions:
+  contents: read
+jobs:
+  ios:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'pedalsign-020' && github.repository == 'Bogdan0206/Bike-os'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify Connect 2.1.0 artifacts from run 53326059575
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bash -n PedalSign/install.sh
+          bash -n PedalSign/package.sh
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18477751090/zip" > ios.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18476857685/zip" > android.zip
+          echo "49d581a174214bf0a6122d2b8edcd991253482eeb03ef3c0f840eb081425a448  ios.zip" | sha256sum -c -
+          echo "870352fc8ed04725f0ea276d1f1aa685cbe4df81c3f7ef4cf13e3dc2300140dd  android.zip" | sha256sum -c -
+          for platform in ios android; do
+            unzip -q "$platform.zip" -d "$platform"
+            (cd "$platform" && sha256sum -c SHA256SUMS)
+          done
+          cp ios/BikeOS-Connect-unsigned.ipa android/BikeOS-Connect.apk PedalSign/
+      - run: bash PedalSign/package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pedalsign-dist
+          if-no-files-found: error
+          path: |
+            PedalSign/BikeOS-Connect-unsigned.ipa
+            PedalSign/PedalSign-Linux-0.2.0.zip
+            PedalSign/RELEASE.md
+            PedalSign/BikeOS-Connect.apk
+  release:
+    needs: ios
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pedalsign-dist
+      - name: Publish new release only
+        env:
+          RELEASE_COMMIT: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          unzip -tq PedalSign-Linux-0.2.0.zip
+          sha256sum BikeOS-Connect.apk PedalSign-Linux-0.2.0.zip BikeOS-Connect-unsigned.ipa > SHA256SUMS
+          gh release create pedalsign-v0.2.0 -R "$GITHUB_REPOSITORY" --target "$RELEASE_COMMIT" --latest=false --title "PedalSign 0.2.0 · Bike OS Connect 2.1.0" --notes-file RELEASE.md BikeOS-Connect.apk PedalSign-Linux-0.2.0.zip BikeOS-Connect-unsigned.ipa SHA256SUMS
+          gh release download pedalsign-v0.2.0 -R "$GITHUB_REPOSITORY" --dir verify
+          (cd verify && sha256sum -c ../SHA256SUMS)

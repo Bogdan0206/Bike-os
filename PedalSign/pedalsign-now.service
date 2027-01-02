@@ -1,0 +1,8 @@
+[Unit]
+Description=PedalSign USB now
+[Service]
+Type=oneshot
+UMask=0077
+NoNewPrivileges=true
+ExecStart=%h/.local/bin/pedalsign now
+TimeoutStartSec=11min
