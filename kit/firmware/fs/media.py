@@ -24,6 +24,7 @@ class Player:
     def __init__(self):
         self.ble=None
         self.motion=None
+        self.link=None
         self.phase='OFF'
         self.events=[]
         self.keys={}
@@ -34,6 +35,7 @@ class Player:
         self.conn=None
         self.title=self.artist=''
         self.volume=self.playing=None
+        self.elapsed=self.duration=0
         self.commands=[]
         self.pending=None
         self.message=''
@@ -62,6 +64,7 @@ class Player:
                 self.keys[k]=bytes(value)
             self.changed=True
             return True
+        if self.link:self.link.irq(e,d)
         if self.motion and self.motion.accept(e,d):
             self.motion.irq(e,d)
             return
@@ -95,6 +98,7 @@ class Player:
             b.irq(self.irq)
             b.active(True)
             b.config(gap_name='BikeOS',bond=True,io=3,mitm=False,mtu=185)
+            if self.link:self.link.register(b,bt)
             self.uuid=bt.UUID(SERVICE)
             self.ids=[bytes(bt.UUID(x)) for x in (REMOTE,UPDATE,0x2902)]
             self.ad=b'\x02\x01\x06\x11\x15'+bytes(self.uuid)+b'\x07\x09BikeOS'
@@ -107,8 +111,9 @@ class Player:
         self.clear()
         self.phase='PAIR'
         self.deadline=now+90000
-        self.ble.gap_advertise(100000,self.ad)
+        self.ble.gap_advertise(100000,self.link.ad if self.link and self.link.enabled else self.ad)
     def stop(self,reason='OFF'):
+        if self.link:self.link.close()
         b=self.ble
         if b:
             try:b.gap_advertise(None)
@@ -132,17 +137,27 @@ class Player:
         self.events=[]
         self.phase=reason
     def command(self,n):
+        if self.phase=='ANDROID' and self.link and self.link.ready:
+            self.link.command_id=(self.link.command_id+1)%65536
+            self.link.key=n
+            return
         if self.phase=='READY' and len(self.commands)<6:self.commands.append(n)
     def update_value(self,v):
         if len(v)<3:return
         entity,attr,flags=v[:3]
         raw=v[3:]
         if entity==2:
+            if attr==3:
+                try:self.duration=int(float(raw))
+                except Exception:self.duration=0
             if attr==0:self.artist=label(raw,flags&1)
             if attr==2:self.title=label(raw,flags&1)
         elif entity==0:
             try:
-                if attr==1:self.playing=int(raw.split(b',')[0])==1
+                if attr==1:
+                    parts=raw.split(b',')
+                    self.playing=int(parts[0])==1
+                    if len(parts)>2:self.elapsed=int(float(parts[2]))
                 if attr==2:self.volume=max(0,min(100,round(float(raw)*100)))
             except (ValueError,OverflowError):pass
     def write(self,handle,value,now):
@@ -169,8 +184,12 @@ class Player:
         if e==28:
             if not d[1]:raise ValueError('Encryption')
             if self.phase=='SECURE':
-                self.phase='WAIT'
-                self.deadline=now+450
+                if self.link and self.link.enabled:
+                    self.phase='CONNECT'
+                    self.deadline=0
+                else:
+                    self.phase='WAIT'
+                    self.deadline=now+450
             return
         if e==18:
             if d[1]==self.update:self.update_value(d[2])
@@ -206,7 +225,7 @@ class Player:
                 self.notice=now+1600
             elif self.phase=='SUB':
                 self.phase='TRACK'
-                self.write(self.update,b'\x02\x00\x02',now)
+                self.write(self.update,b'\x02\x00\x02\x03',now)
             elif self.phase=='TRACK':
                 self.phase='PLAYER'
                 self.write(self.update,b'\x00\x01\x02',now)
@@ -232,4 +251,11 @@ class Player:
                 self.write(self.remote,bytes([self.commands.pop(0)]),now)
         except Exception as e:
             print('BikeOS BLE',self.phase,repr(e))
-            self.stop(self.phase+' ERROR')
+            if self.link and self.link.enabled and self.link.secure:
+                self.phase='CONNECT'
+                self.pending=None
+                self.deadline=0
+                self.overflow=False
+                self.events=[]
+                self.message='AMS ERROR'
+            else:self.stop(self.phase+' ERROR')

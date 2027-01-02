@@ -30,6 +30,8 @@ def vector(a,b):
     return meters,None if meters<10 else round(math.atan2(y,x)/rad)%360
 class GPS:
     def __init__(self):
+        self.phone=False
+        self.phone_stamp=-1
         self.count=None
         self.tail=b''
         self.last=self.lastgga=self.link=-10000
@@ -46,14 +48,18 @@ class GPS:
         self.raw_speed=self.v=self.course=self.pos=self.ts=None
         self.back=(None,None)
     def expire(self,now):
-        if now-self.last>2500:self.lose()
+        if now-self.last>2500:
+            if self.phone:self.end_phone()
+            else:self.lose()
         if now-self.lastgga>3000:self.alt=self.sats=None
     def state(self,now):
+        if self.phone:return 'TEL'
         if self.error:return 'UART'
         if self.v is not None:return 'FIX'
         return 'WAIT' if now-self.link<=2500 else 'OFF'
     def feed(self,data,now):
         self.expire(now)
+        if self.phone:return
         if data:self.rx_at=now
         parts=(self.tail+data).split(b'\n')
         self.tail=parts.pop()[-128:]
@@ -94,6 +100,41 @@ class GPS:
         if v<2:v=0.
         course=float(f[8]) if f[8] and v else None
         if course is not None and not 0<=course<=360:course=None
+        self.fix(f[9] if len(f)>9 else '',t,pos,raw_speed,course,now)
+    def end_phone(self):
+        if self.phone:
+            self.lose()
+            self.phone=False
+            self.alt=self.sats=None
+            self.link=self.rx_at=-10000
+    def mobile(self,packet,now):
+        # UTC milliseconds since 2000, microdegrees, cm/s, degrees, metres, accuracy.
+        if len(packet)!=7 or not all(type(x)==int for x in packet):raise ValueError()
+        stamp,lat,lon,cm,heading,alt,acc=packet
+        if not (0<=stamp<3155760000000 and -90000000<=lat<=90000000 and -180000000<=lon<=180000000 and 0<=cm<=4166 and -1<=heading<360 and (alt==-9999 or -500<=alt<=10000) and 0<=acc<=30):raise ValueError()
+        if stamp<=self.phone_stamp:return
+        day,t=divmod(stamp,DAY)
+        year=day//1461*4
+        day%=1461
+        while day>=365+(year%4==0):
+            day-=365+(year%4==0)
+            year+=1
+        for month,days in enumerate((31,29 if year%4==0 else 28,31,30,31,30,31,31,30,31,30,31)):
+            if day<days:break
+            day-=days
+        date='%02d%02d%02d'%(day+1,month+1,year)
+        self.expire(now)
+        if not self.phone or stamp-self.phone_stamp>2500:
+            self.lose()
+            self.tail=b''
+        self.phone=True
+        self.phone_stamp=stamp
+        self.lastgga=now
+        self.sats=None
+        self.alt=None if alt==-9999 else alt
+        self.fix(date,t,(lat,lon),cm*.036,None if heading<0 or cm<56 else heading,now)
+    def fix(self,date,t,pos,raw_speed,course,now):
+        v=raw_speed if raw_speed>=2 else 0.
         dt=step=0
         if self.ts is not None:
             dt=(t-self.ts)%DAY
@@ -109,7 +150,7 @@ class GPS:
                 self.mm+=step
                 self.total+=step
                 self.moving+=dt
-        if self.count:self.count(f[9] if len(f)>9 else "",t,step,dt)
+        if self.count:self.count(date,t,step,dt)
         self.ts=t
         self.pos=pos
         self.course=None if course is None else round(course)%360

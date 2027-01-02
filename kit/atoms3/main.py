@@ -82,8 +82,8 @@ link=Link()
 DARK=color(12,21,28);WHITE=color(240,248,255);MINT=color(62,222,155);GRAY=color(145,165,183);RED=color(245,95,115)
 # Short press: select action. Hold 0.6–1.8s: execute. Hold >=1.8s: next screen.
 pages=('MUSIC','REMOTE','TOOLS','GAMES','SENSORS','RIDE','LEVEL')
-choices=(('PLAY / PAUSE','VOL -','VOL +','PREV TRACK','NEXT TRACK'),('PREV SCREEN','NEXT SCREEN','SHOW MOTION'),('TIMER ON/OFF','STOPWATCH','ADD LAP'),('OPEN GAMES','GAME A','GAME B','BACK / PAUSE','TILT ON/OFF'),('NO ACTION',),('DAY GOAL','KM PACE','RECORDS','BIKE CAT','SPEED HOME'),('SET ZERO','RESET ZERO'))
-commands=((1,2,3,4,5),(6,7,15),(8,9,10),(11,12,13,14,0),(0,),(16,17,18,19,20),(0,0))
+choices=(('PLAY / PAUSE','VOL -','VOL +','PREV TRACK','NEXT TRACK'),('PREV SCREEN','NEXT SCREEN','SHOW MOTION','SHUTTER'),('TIMER ON/OFF','STOPWATCH','ADD LAP'),('OPEN GAMES','GAME A','GAME B','BACK / PAUSE','TILT ON/OFF'),('NO ACTION',),('DAY GOAL','KM PACE','RECORDS','BIKE CAT','SPEED HOME'),('SET ZERO','RESET ZERO'))
+commands=((1,2,3,4,5),(6,7,15,21),(8,9,10),(11,12,13,14,0),(0,),(16,17,18,19,20),(0,0))
 page=pick=0;down=None;axes=None;tilt=False;neutral=0;armed=True
 last_feed=last_draw=last_imu=time.ticks_ms()
 def line(f,s,x,y,c=WHITE):
@@ -96,7 +96,7 @@ def angles(a):
     return (math.atan2(x,math.sqrt(y*y+z*z))*57.29578,math.atan2(y,math.sqrt(x*x+z*z))*57.29578)
 def draw():
     f=display.fb;f.fill(DARK)
-    line(f,'BIKEOS 4.2.0',4,4,MINT)
+    line(f,'BIKEOS 5.0.0',4,4,MINT)
     line(f,pages[page]+' '+str(page+1)+'/7',4,16)
     f.hline(4,28,120,GRAY)
     line(f,'LOCAL LEVEL' if page==6 else 'BLE OK' if link.ready else 'WAIT BIKEOS',4,32,MINT if link.ready or page==6 else RED)
