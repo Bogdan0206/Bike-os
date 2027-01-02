@@ -26,10 +26,29 @@ import rideplus,desk
 focus=desk.Focus()
 echo=desk.Echo()
 PAGES=22
+ALL_PAGES=(1<<PAGES)-1
+page_mask=ALL_PAGES
+pick_screen=0
+def next_screen(current,step,mask):
+    for _ in range(PAGES):
+        current=(current+step)%PAGES
+        if mask & (1<<current):return current
+    return 0
+def set_screens(mask,first):
+    global page_mask,page
+    if not (0<mask<=ALL_PAGES and 0<=first<PAGES and mask&(1<<first)):raise ValueError()
+    page_mask=mask
+    cfg[6]=first
+    if not mask&(1<<page):page=first
+def screen_name(index):
+    return tr(('СКОРОСТЬ И ЧАСЫ','СКОРОСТЬ','КРУПНЫЕ ЦИФРЫ','СПОРТ','ЧАСЫ','К СТАРТУ','СТАТИСТИКА','ДАННЫЕ GPS','КРУПНЫЕ ЧАСЫ','СТРЕЛОЧНЫЕ ЧАСЫ','ЗА МИНУТУ','МУЗЫКА','ДОМОЙ','МАРШРУТ','КАРТА РЯДОМ','КОММЕНТАРИИ','ЦЕЛЬ ДНЯ','ТЕМП НА КМ','РЕКОРДЫ','ВЕЛОКОТ','CONNECT','ТОЧКИ МАРШРУТА'),
+              ('SPEED AND TIME','SPEED','BIG DIGITS','SPORT','CLOCK','TO START','STATISTICS','GPS DATA','BIG CLOCK','ANALOG CLOCK','LAST MINUTE','MUSIC','HOME','ROUTE MAP','NEARBY MAP','COMMENTS','DAILY GOAL','PACE','RECORDS','BIKE CAT','CONNECT','WAYPOINTS'))[index]
 limits=[2,2,8,3,2,2,PAGES,6000,7]
 try:
     a=preferences.data or []
-    if len(a)==len(cfg) and a[7]>0 and all(isinstance(i,int) and 0<=i<n for i,n in zip(a,limits)):cfg=a
+    if len(a) in (9,10) and a[7]>0 and all(type(i)==int and 0<=i<n for i,n in zip(a,limits)):
+        cfg=a[:9]
+        if len(a)==10 and type(a[9])==int and 0<a[9]<=ALL_PAGES and a[9]&(1<<cfg[6]):page_mask=a[9]
 except Exception:pass
 def tr(r,e):return e if cfg[0] else r
 def light():pwm.duty((220,580,1000)[cfg[3]])
@@ -203,7 +222,7 @@ trip_mark=0
 speed=0.
 def save():
     global status
-    if not preferences.put(cfg):status='FLASH ERROR'
+    if not preferences.put(cfg+[page_mask]):status='FLASH ERROR'
 def checkpoint():
     global trip_mark
     trip_mark=ms
@@ -387,6 +406,9 @@ def api(cmd,n):
         elif cmd=='alarm' and wall is not None and -1<=n<1440:
             alarm=None if n==-1 else ms+((n*60000-ms-wall-(7 if cfg[1] else 3)*3600000)%86400000 or 86400000)
         elif cmd=='dismiss' and alerts:alerts.pop(0)
+        elif cmd=='screens' and type(n)==int:
+            set_screens(n>>5,n&31)
+            save()
         elif cmd=='page' and 0<=n<PAGES:
             if screen=='settings':save()
             if screen=='cat':stop_film()
@@ -395,7 +417,10 @@ def api(cmd,n):
         elif cmd.startswith('cfg') and len(cmd)==4:
             i=int(cmd[3])
             if i not in opts or not 0<=n<limits[i]:raise ValueError()
-            if cfg[i]!=n:
+            if i==6 and not page_mask&(1<<n):
+                set_screens(page_mask|(1<<n),n)
+                save()
+            elif cfg[i]!=n:
                 cfg[i]=n
                 if i==8:nextrest=ms+rest[n]*60000 if n else 0
                 light()
@@ -406,7 +431,7 @@ def api(cmd,n):
         audio=[link.command_id,link.key],camera=link.camera,guard=link.armed,event=link.event,ram=gc.mem_free(),
         music=[player.phase,player.title[:32],player.artist[:24],player.elapsed,player.duration] if link.ready else None,
         position=gps.pos if link.ready and link.tracking else None,
-        motion=remote.phase,motionAxes=remote.values,targets=periods.goals,dated=dated(),progress=[periods.rows[cfg[1]*3+i][1] for i in range(3)],kmCount=gps.mm//1000000,eta=estimate(),splits=gps.splits,service=service_left(),sport=sport_info(),cfg=cfg,page=page,gps=gps.state(ms),sat=gps.sats,alt=gps.alt if gps.pos else None,home=gps.back,heading=gps.course,odo=round(gps.total/1000000,2),moving=gps.moving,flash=check_save(),speed=None if gps.v is None else round(speed,1),dist=round(dist,2),peak=round(peak,1),clock=hm(local()),timer=timer_ms,run=running,chrono=chrono,count=counting,laps=laps,alarm=hm(None if alarm is None else (wall+alarm+(7 if cfg[1] else 3)*3600000)//1000%86400),alerts=alerts)
+        motion=remote.phase,motionAxes=remote.values,targets=periods.goals,dated=dated(),progress=[periods.rows[cfg[1]*3+i][1] for i in range(3)],kmCount=gps.mm//1000000,eta=estimate(),splits=gps.splits,service=service_left(),sport=sport_info(),cfg=cfg,screenMask=page_mask,page=page,gps=gps.state(ms),sat=gps.sats,alt=gps.alt if gps.pos else None,home=gps.back,heading=gps.course,odo=round(gps.total/1000000,2),moving=gps.moving,flash=check_save(),speed=None if gps.v is None else round(speed,1),dist=round(dist,2),peak=round(peak,1),clock=hm(local()),timer=timer_ms,run=running,chrono=chrono,count=counting,laps=laps,alarm=hm(None if alarm is None else (wall+alarm+(7 if cfg[1] else 3)*3600000)//1000%86400),alerts=alerts)
 
 games=('snake','race','ball','reaction','coin','dice','echo')
 arcades=games[:3]
@@ -640,12 +665,27 @@ def cat_frame():
         return False
 
 def action(key,hold,pressed=None):
+    global pick_screen
     global option,info_parent,taps,hist,period,service_idx,service_pick,service_base,notified
     global game,gpos,stage
     global screen,page,cursor,setting,field,wall,running,timer_ms,chrono,counting,lastlap,lapno,nextrest,alarm,status
     status=''
     if alerts:
         alerts.pop(0)
+        return
+    if screen=='screens':
+        if hold and not key:
+            save()
+            if not preferences.failed:screen='settings'
+        elif not key:pick_screen=(pick_screen+1)%PAGES
+        else:
+            bit=1<<pick_screen
+            if hold:set_screens(page_mask|bit,pick_screen)
+            elif page_mask==bit:status=tr('НУЖЕН ОДИН','KEEP ONE')
+            else:
+                mask=page_mask^bit
+                first=cfg[6] if mask&(1<<cfg[6]) else next_screen(pick_screen,1,mask)
+                set_screens(mask,first)
         return
     if screen=='app' and key and hold:
         toggle_ble()
@@ -702,7 +742,7 @@ def action(key,hold,pressed=None):
             if screen=='settings':save()
             screen='menu'
         return
-    if screen=='ride':page=(page+2*key-1)%PAGES
+    if screen=='ride':page=next_screen(page,2*key-1,page_mask)
     elif screen=='menu':
         if key==0:cursor=(cursor+1)%25
         else:
@@ -852,8 +892,11 @@ def action(key,hold,pressed=None):
             taps=0
         else:
             i=opts[setting]
+            if i==6:
+                pick_screen=cfg[6]
+                screen='screens'
+                return
             cfg[i]=(cfg[i]+1)%limits[i]
-            if i==6:page=cfg[6]
             if i==8:nextrest=(ms+rest[cfg[8]]*60000) if cfg[8] else 0
             light()
     elif screen=='app':
@@ -1022,11 +1065,18 @@ def tools():
     elif screen=='menu':
         head(tr('МЕНЮ','MENU')+'   %d/25'%(cursor+1))
         listview(names,cursor)
+    elif screen=='screens':
+        head(tr('ЭКРАНЫ ','SCREENS ')+'%d/%d'%(pick_screen+1,PAGES))
+        text(screen_name(pick_screen),160,37)
+        value=tr('СТАРТОВЫЙ','START') if pick_screen==cfg[6] else tr('ВКЛ','ON') if page_mask&(1<<pick_screen) else tr('ВЫКЛ','OFF')
+        text(status or value,160,67,5 if status else 2)
+        text(tr('1С A СОХР B СТАРТ','1S A SAVE B START'),160,106,3)
+        hints(tr('ДАЛЕЕ','NEXT'),tr('ВКЛ/ВЫКЛ','ON/OFF'))
     elif screen=='settings':
         head(names[5]+'   %d/9'%(setting+1))
         off=tr('ВЫКЛ','OFF')
-        titles=tr(('ЯЗЫК','ПОЯС','ЦВЕТ','ЯРКОСТЬ','ТЕМА','ЗАСТАВКА','ЭКРАН','ОТДЫХ'),('LANGUAGE','ZONE','COLOR','LIGHT','THEME','INTRO','SCREEN','BREAK'))
-        vals=(('РУССКИЙ','ENGLISH')[cfg[0]],tr(('МОСКВА','КРАСНОЯРСК'),('MOSCOW','KRASNOYARSK'))[cfg[1]],tr(('МЯТА','СИНИЙ','ЯНТАРЬ','КРАСНЫЙ','ЛИЛОВЫЙ','БЕЛЫЙ','БИРЮЗА','СКОРОСТЬ'),('MINT','BLUE','AMBER','RED','PURPLE','WHITE','TEAL','SPEED'))[cfg[2]],('25%','60%','100%')[cfg[3]],tr(('ТЁМНАЯ','СВЕТЛАЯ'),('DARK','LIGHT'))[cfg[4]],(off,tr('ВКЛ','ON'))[cfg[5]],'%d/%d'%(cfg[6]+1,PAGES),str(rest[cfg[8]])+tr(' МИН',' MIN') if cfg[8] else off)
+        titles=tr(('ЯЗЫК','ПОЯС','ЦВЕТ','ЯРКОСТЬ','ТЕМА','ЗАСТАВКА','ЭКРАНЫ','ОТДЫХ'),('LANGUAGE','ZONE','COLOR','LIGHT','THEME','INTRO','SCREENS','BREAK'))
+        vals=(('РУССКИЙ','ENGLISH')[cfg[0]],tr(('МОСКВА','КРАСНОЯРСК'),('MOSCOW','KRASNOYARSK'))[cfg[1]],tr(('МЯТА','СИНИЙ','ЯНТАРЬ','КРАСНЫЙ','ЛИЛОВЫЙ','БЕЛЫЙ','БИРЮЗА','СКОРОСТЬ'),('MINT','BLUE','AMBER','RED','PURPLE','WHITE','TEAL','SPEED'))[cfg[2]],('25%','60%','100%')[cfg[3]],tr(('ТЁМНАЯ','СВЕТЛАЯ'),('DARK','LIGHT'))[cfg[4]],(off,tr('ВКЛ','ON'))[cfg[5]],'>',str(rest[cfg[8]])+tr(' МИН',' MIN') if cfg[8] else off)
         listview(titles+(names[6],),setting,vals+('>',))
     elif screen in ('setclock','settimer','setalarm'):
         head(names[{'setclock':0,'settimer':1,'setalarm':4}[screen]]+'  '+('MM:SS' if screen=='settimer' else 'HH:MM'))
@@ -1301,7 +1351,7 @@ def handle_remote():
         elif cmd<=5:
             player.command((2,6,5,4,3)[cmd-1])
         elif cmd in (6,7) and screen=='ride':
-            page=(page+(-1 if cmd==6 else 1))%PAGES
+            page=next_screen(page,-1 if cmd==6 else 1,page_mask)
         elif cmd==8 and not alerts:
             if not timer_ms:timer_ms=cfg[7]*1000
             running=not running
@@ -1377,6 +1427,7 @@ while True:
         tag=('alert',alerts[0])
     elif screen=='music':
         tag=(screen,player.phase,player.title,player.artist,player.volume,player.playing,player.message,ms//370 if max(len(player.title),len(player.artist))>20 else 0)
+    elif screen=='screens':tag=(screen,page_mask,pick_screen,cfg[6],status)
     elif screen=='app':tag=(screen,ms//500)
     elif screen=='motion':tag=(screen,remote.phase,remote.values,ms//500,player.phase)
     elif screen=='cat':tag=(screen,ms//100)

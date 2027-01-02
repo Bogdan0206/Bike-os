@@ -73,7 +73,7 @@ export async function bluetooth(pin,cmd,value,tracking){
  try{
   const s=await Promise.race([exchange(device,seq,payload),
    new Promise((_,reject)=>{timeout=setTimeout(()=>reject(Error('Тайм-аут Bluetooth')),6000)})])
-  if(s.version!=='5.0.0'||!valid(s))throw Error('Нужна BikeOS 5.0.0')
+  if(!['5.0.0','5.1.0'].includes(s.version)||!valid(s))throw Error('Нужна BikeOS 5.0.0 или 5.1.0')
   if(shareMedia&&audio.length&&s.audio&&AppState.currentState==='active'){
    const [id,key]=s.audio
    if(lastCommand!==null&&lastCommand!==id&&key)NativeModules.BikeAudio.control(key)

@@ -37,6 +37,47 @@ function Goal({i,d,send}){
  <T>{d.dated?done.toFixed(2):'—'} / {goal||'выкл'} км</T><Bar n={goal&&d.dated?done/goal:0}/>
  <Row><TextInput style={[s.input,{flex:1}]} value={edit??String(goal)} keyboardType="number-pad" maxLength={4} onChangeText={x=>set(x.replace(/[^0-9]/g,''))}/><Btn title="Записать" disabled={!edit} on={async()=>{if(await send('target'+i,+edit))set(null)}}/></Row></Card>
 }
+function Screens({d,send,busy,back}){
+ const count=d.version.startsWith('5.')?22:20
+ const supported=Number.isInteger(d.screenMask)
+ const all=(1<<count)-1
+ const [draft,setDraft]=useState(null)
+ const mask=draft?.mask??d.screenMask??all,first=draft?.first??d.cfg[6]
+ const selected=pages.slice(0,count).filter((_,i)=>mask&(1<<i)).length
+ function toggle(i){
+  const next=mask^(1<<i)
+  if(!next)return
+  let start=first
+  while(!(next&(1<<start)))start=(start+1)%count
+  setDraft({mask:next,first:start})
+ }
+ async function apply(){
+  if(await send('screens',mask*32+first))setDraft(null)
+ }
+ return <>
+ <Row><Btn title="‹ Назад" on={back}/><T b size={25}>Экраны</T><T c={lime}>{selected}/{count}</T></Row>
+ <T c={muted}>{supported?'Отметь экраны для кнопок T-Display и AtomS3. Звезда задаёт экран при запуске.':'Для выбора набора обнови T-Display до 5.1.0. Сейчас можно открыть экран или назначить его стартовым.'}</T>
+ {supported&&<Row><Btn title="Все" on={()=>setDraft({mask:all,first})}/><Btn title="Только стартовый" on={()=>setDraft({mask:1<<first,first})}/></Row>}
+ {supported&&<Btn title={draft?'Сохранить на плате':'Настройки сохранены'} disabled={!draft||busy} active={!!draft} on={apply}/>}
+ <Card>{pages.slice(0,count).map((name,i)=>{
+  const checked=!!(mask&(1<<i))
+  return <View key={name} style={{gap:6,borderBottomWidth:1,borderColor:'#394747',paddingBottom:10}}>
+   <Row>
+    <Pressable accessibilityRole={supported?'checkbox':'button'} accessibilityState={{checked}} disabled={busy} style={{flex:1,minHeight:46,justifyContent:'center'}} onPress={()=>supported?toggle(i):send('page',i)}>
+     <T b c={checked?white:muted}>{supported?(checked?'☑  ':'☐  '):''}{i+1} · {name}</T>
+     {first===i&&<T size={12} c={lime}>Стартовый</T>}
+    </Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={'При запуске: '+name} accessibilityState={{selected:first===i}} disabled={busy} style={{padding:11}} onPress={()=>supported?setDraft({mask:mask|(1<<i),first:i}):send('cfg6',i)}>
+     <Icon name={first===i?'star':'star-outline'} size={23} color={first===i?lime:muted}/>
+    </Pressable>
+   </Row>
+   <Btn title={d.page===i?'На руле':'Показать на руле'} disabled={busy||d.page===i} on={()=>send('page',i)}/>
+  </View>
+ })}</Card>
+ {supported&&<Btn title="Сохранить на плате" active disabled={!draft||busy} on={apply}/>}
+ <Btn title="Назад к настройкам" on={back}/>
+ </>
+}
 function Main(){
  const [tab,go]=useState(4),[host,H]=useState('192.168.4.1'),[pin,P]=useState(''),[d,D]=useState(null),[err,E]=useState(''),[busy,B]=useState(false),[rides,R]=useState([]),[loaded,L]=useState(false),[msg,M]=useState('')
  const phone=usePhoneGPS()
@@ -127,12 +168,13 @@ function Main(){
  {d&&tab===1&&<><T size={30} b>Цели</T><T c={muted}>{d.dated?'Укажи цель в километрах. Ноль отключает цель.':'Ждём дату GPS. Цели можно менять уже сейчас.'}</T>{[0,1,2].map(i=><Goal key={i} {...{d,send,i}}/>)}</>}
  {d&&tab===2&&<>{ble&&<Extras {...{d,send,Btn,T,Row,s,Card,record,toggle,trail}}/>}<Card><T b>Таймер</T><T size={32}>{clock(Math.ceil(d.timer/1000)*1000)}</T><Row>{[5,15,25].map(n=>command(n+' мин','timer',60*n))}</Row>{command(d.run?'Пауза':'Старт','run',+!d.run,true)}</Card>
  <Card><T b>Секундомер</T><T size={32}>{clock(d.chrono)}</T><Row>{command(d.count?'Пауза':'Старт','chrono',+!d.count,true)}{d.count?command('Круг','lap',0):<Btn title="Сброс" on={()=>Alert.alert('Сбросить круги и время?','',[{text:'Отмена'},{text:'Сброс',onPress:()=>send('clear',0)}])}/>}</Row>{d.laps.map((n,i)=><T key={i}>{i+1} · {clock(n)}.{Math.floor(n%1000/100)}</T>)}</Card>
- <T size={23} b>Экран на руле</T>{pages.slice(0,d.version==='5.0.0'?22:20).map((p,i)=>command((i+1)+' · '+p,'page',i,d.page===i))}</>}
+ <Btn title="Выбор экранов" on={()=>jump(5)}/></>}
  {tab===3&&<><T size={30} b>Журнал</T><T c={muted}>Последние 200 снимков на этом телефоне</T>{!rides.length&&<T>Подключись к плате и сохрани первую поездку.</T>}
  {rides.map((r,i)=><Card key={r.at}><T c={muted}>{new Date(r.at).toLocaleString('ru-RU')}</T><T size={25} b>{r.km} км   ·   {clock(r.time)}</T><T>Максимум {r.max} км/ч</T><Row><Btn title="Поделиться" on={()=>Share.share({message:'Bike OS connect · '+r.km+' км за '+clock(r.time)+' · максимум '+r.max+' км/ч'}).catch(()=>E('Отправка недоступна'))}/><Btn title="Удалить" on={()=>Alert.alert('Удалить снимок?','',[{text:'Отмена'},{text:'Удалить',onPress:()=>persist(rides.filter(x=>x.at!==r.at))}])}/></Row></Card>)}</>}
- {tab===4&&d&&<><T b size={27}>BikeOS {d.version}</T><T c={muted}>{ble?'Bluetooth LE · 1 с':host+' · 2 с'}</T><Btn title="Отключиться" on={disconnect}/>{configs.map(([title,...opts],i)=><Card key={title}><T b>{title}</T><View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{opts.map((a,j)=>command(a,'cfg'+i,j,d.cfg[i]===j))}</View></Card>)}{command('Сделать текущий экран стартовым','cfg6',d.page)}{command('Сохранить прогресс на плате','save',0)}</>}
+ {tab===5&&d&&<Screens {...{d,send,busy}} back={()=>jump(4)}/>}
+ {tab===4&&d&&<><T b size={27}>BikeOS {d.version}</T><T c={muted}>{ble?'Bluetooth LE · 1 с':host+' · 2 с'}</T><Btn title="Отключиться" on={disconnect}/><Card><T b size={20}>Экраны на руле</T><T c={muted}>При запуске · {pages[d.cfg[6]]}</T><Btn title="Выбор экранов" active on={()=>jump(5)}/></Card>{configs.map(([title,...opts],i)=><Card key={title}><T b>{title}</T><View style={{flexDirection:'row',flexWrap:'wrap',gap:7}}>{opts.map((a,j)=>command(a,'cfg'+i,j,d.cfg[i]===j))}</View></Card>)}{command('Сохранить прогресс на плате','save',0)}</>}
  </ScrollView></KeyboardAvoidingView>
- <View style={[s.row,{gap:0,paddingVertical:10,borderTopWidth:1,borderColor:'#314042'}]}>{tabs.map(([icon,name],i)=><Pressable key={name} onPress={()=>jump(i)} style={{flex:1,alignItems:'center',gap:4}}><Icon name={icon} size={23} color={i===tab?lime:muted}/><T size={11} c={i===tab?lime:muted}>{name}</T></Pressable>)}</View>
+ <View style={[s.row,{gap:0,paddingVertical:10,borderTopWidth:1,borderColor:'#314042'}]}>{tabs.map(([icon,name],i)=><Pressable key={name} onPress={()=>jump(i)} style={{flex:1,alignItems:'center',gap:4}}><Icon name={icon} size={23} color={i===(tab===5?4:tab)?lime:muted}/><T size={11} c={i===(tab===5?4:tab)?lime:muted}>{name}</T></Pressable>)}</View>
  </SafeAreaView>
 }
 export default function App(){return <SafeAreaProvider><Main/></SafeAreaProvider>}
