@@ -72,18 +72,31 @@ class Panel:
     def text(self,*args):pass
     def fill(self,*args):pass
     def hline(self,*args):pass
-    def fill_rect(self,*args):pass
+    def fill_rect(self,x,y,w,h,c):
+        assert 0<=x<x+w<=128 and 0<=y<y+h<=128,(x,y,w,h)
     def show(self):pass
 d.update(Display=Panel,IMU=lambda:None,color=lambda *a:0,Pin=type('Pin',(),dict(IN=0,PULL_UP=0,__init__=lambda *a:None)))
 src=(root/'atoms3/main.py').read_text()
 exec(src[src.index('display=Display()'):src.rindex('while True:')],d)
+offline=d['link']
+link.phone=True
+link.title=link.artist=[b'LONG NAME']*3
+link.trip=(4294967295,65535,65535)
 for i in range(7):
     d['page']=i
+    assert len(d['commands'][i])==len(d['choices'][i])
     for j in range(len(d['choices'][i])):
-        d['pick']=j;d['draw']()
-        d['link']=link;d['draw']()
-print('ATOM 7 pages OK')
+        d.update(pick=j,link=offline,axes=None,down=None)
+        d['draw']()
+        d.update(link=link,axes=(.12,-.06,.99,4,0,2))
+        for speed,down in ((65535,None),(245,-599),(1000,-600),(65534,-1800)):
+            link.speed=speed
+            d['down']=down
+            d['draw']()
+d['down']=None
+print('ATOM 7 pages, 128x128 bounds and hold states OK')
 d['axes']=(0,0,1,0,0,0);d['draw']()
 assert d['angles'](d['axes'])==(0,0)
 assert d['angles']((0,0,1,20,0,0)) is None
 assert abs(d['angles']((.5,0,.866,0,0,0))[0]-30)<.01
+
